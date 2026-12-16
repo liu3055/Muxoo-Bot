@@ -1,7 +1,7 @@
-# BuddyBot
+# Muxoo-Bot
 
 <p align="center">
-  <img src="docs/appicon.png" width="72" alt="BuddyBot"/>
+  <img src="docs/appicon.png" width="72" alt="Muxoo-Bot"/>
 </p>
 
 **WorkBuddy 账号池与网关控制台** —— CodeBuddy 账号池管理 + OpenAI 兼容网关的跨平台桌面应用（macOS / Windows / Linux）。
@@ -16,18 +16,23 @@
 
 ### 赞赏支持
 
-如果 BuddyBot 对你有帮助，欢迎请作者喝杯咖啡 ☕
+如果 Muxoo-Bot 对你有帮助，欢迎请作者喝杯咖啡 ☕
 
 <table>
   <tr>
-
+    <td align="center"><img src="docs/微信赞赏码.jpg" width="220" alt="微信赞赏码"/><br/><sub><b>微信赞赏码.jpg</b></sub></td>
+    <td align="center"><img src="docs/支付宝赞赏码.jpg" width="220" alt="支付宝赞赏码"/><br/><sub><b>支付宝赞赏码.jpg</b></sub></td>
   </tr>
 </table>
 
 
 **赞赏列表**（感谢每一位支持者）
 
-
+| 日期       | 昵称     |   金额 | 渠道   | 留言               |
+| ---------- | -------- | -----: | ------ | ------------------ |
+| 2026-09-12 | 星河\_风 | ¥18.88 | 微信   | 猫猫旅行太好用了 😄 |
+| 2026-09-15 | M\*\*o   |  ¥6.66 | 支付宝 | 网关很稳，赞一个   |
+| 2026-09-18 | 阿哲     | ¥50.00 | 微信   | 加油，期待更多功能 |
 
 ---
 

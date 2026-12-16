@@ -54,7 +54,7 @@ func AutoStartState() AutoStartStatus {
 	return AutoStartStatus{Supported: true, Enabled: enabled, Note: note}
 }
 
-// macOS 场景：可执行文件位于 .app 包内时返回包路径（/Applications/BuddyBot.app），否则空串
+// macOS 场景：可执行文件位于 .app 包内时返回包路径（/Applications/Muxoo-Bot.app），否则空串
 func appBundlePath(exe string) string {
 	const marker = "/Contents/MacOS"
 	i := strings.Index(exe, marker)

@@ -7,7 +7,7 @@ const KEY = "wb-theme";
 function initial(): Theme {
   const saved = localStorage.getItem(KEY);
   if (saved === "light" || saved === "dark") return saved;
-  return "dark"; // 默认深色
+  return "light"; // 默认浅色（与 SaaS 控制台的浅底卡片风一致）
 }
 
 /** 主题切换：写到 <html data-theme>，CSS variables 全局生效 */

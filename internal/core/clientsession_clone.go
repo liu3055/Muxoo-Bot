@@ -118,13 +118,20 @@ func findProjectJSONL(root, cid string) (string, bool) {
 }
 
 // cloneClientSessions 把 fromUID 名下的本地会话克隆给 toUID，源会话原样保留。
-func (s *Service) cloneClientSessions(fromUID, toUID string) (int, error) {
-	return cloneClientSessionsAt(workbuddyRoot(), s.clientSwitchBackupDir(), fromUID, toUID)
+//
+// selected 为 nil 表示克隆全部（上游默认行为）；非 nil 时只克隆白名单内的会话，
+// 空白名单 = 一个都不克隆（切号时用户没勾选任何会话）。
+func (s *Service) cloneClientSessions(fromUID, toUID string, selected map[string]bool) (int, error) {
+	return cloneClientSessionsAt(workbuddyRoot(), s.clientSwitchBackupDir(), fromUID, toUID, selected)
 }
 
 // cloneClientSessionsAt 克隆实现（数据根参数化，便于用临时目录做单测）。
-func cloneClientSessionsAt(root, backupDir, fromUID, toUID string) (int, error) {
+func cloneClientSessionsAt(root, backupDir, fromUID, toUID string, selected map[string]bool) (int, error) {
 	if fromUID == "" || toUID == "" || fromUID == toUID {
+		return 0, nil
+	}
+	// 白名单模式下一个都没选：不碰数据库，也就不需要备份整库快照
+	if selected != nil && len(selected) == 0 {
 		return 0, nil
 	}
 	dbPath := filepath.Join(root, "workbuddy.db")
@@ -149,6 +156,8 @@ func cloneClientSessionsAt(root, backupDir, fromUID, toUID string) (int, error) 
 	if _, err := db.Exec("VACUUM INTO '" + strings.ReplaceAll(snapshot, "'", "''") + "'"); err != nil {
 		return 0, fmt.Errorf("备份会话库失败: %w", err)
 	}
+	// 快照只留最近几份：每次切号全库复制一次，不清理会一路涨到 GB 级
+	pruneClientSessionSnapshots(backupDir, 3)
 
 	// 只克隆本地会话（云端会话归服务端，复制过去会产生两份互相打架的记录）
 	selectCols := "id"
@@ -184,6 +193,10 @@ func cloneClientSessionsAt(root, backupDir, fromUID, toUID string) (int, error) 
 	copied := 0
 	for _, it := range list {
 		if it.id == "" || isClawWorkspace(it.cwd) {
+			continue
+		}
+		// 白名单模式：只复制被勾选的会话
+		if selected != nil && !selected[it.id] {
 			continue
 		}
 		newCID := uuid.NewString() // 必须带连字符的 UUID：官方只认这个格式

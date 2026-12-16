@@ -261,6 +261,11 @@ export const clientSwitchApi = {
     native();
     return API.ClientSwitchAPI.Switch(uid);
   },
+  /** 执行切换，只复制勾选的会话（sessionIds 为空 = 一个会话都不复制） */
+  switchWithSessions(uid: string, sessionIds: string[]): Promise<void> {
+    native();
+    return API.ClientSwitchAPI.SwitchWithSessions(uid, sessionIds);
+  },
   backups(): Promise<Record<string, unknown>[]> {
     return call(() => API.ClientSwitchAPI.Backups() as unknown as Promise<Record<string, unknown>[]>);
   },
@@ -268,6 +273,11 @@ export const clientSwitchApi = {
   restore(name: string): Promise<void> {
     native();
     return API.ClientSwitchAPI.Restore(name);
+  },
+  /** 删除指定的官方登录位备份文件（只删备份，不动当前登录位） */
+  deleteBackup(name: string): Promise<void> {
+    native();
+    return API.ClientSwitchAPI.DeleteBackup(name);
   },
 };
 

@@ -23,6 +23,11 @@ const (
 
 // AppDir 应用数据目录（绝对路径）。
 func AppDir() string {
+	// 改名后仍沿用旧的数据目录名（账号池/凭证都在这里，不能换），
+	// 但允许用新名字的环境变量覆盖。
+	if v := strings.TrimSpace(os.Getenv("MUXOO_BOT_HOME")); v != "" {
+		return v
+	}
 	if v := strings.TrimSpace(os.Getenv("BUDDYBOT_HOME")); v != "" {
 		return v
 	}

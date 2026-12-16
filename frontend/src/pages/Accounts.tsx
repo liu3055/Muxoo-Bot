@@ -11,7 +11,8 @@ import { EVENT, onEvent } from "../services/events";
 import { confirmDialog, promptDialog, toast } from "../components/common/Feedback";
 import { EmptyRow, ErrorBlock, SkeletonRows } from "../components/common/StateBlock";
 import CreditDetailDialog from "../components/common/CreditDetailDialog";
-import type { Account, AccountListResult, AccountQuery, AccountStatus, ClientSession, TaskRun, TaskRunDetail, TaskType } from "../types";
+import SessionPickerDialog from "../components/common/SessionPickerDialog";
+import type { Account, AccountListResult, AccountQuery, AccountStatus, ClientSession, ClientSessionBrief, TaskRun, TaskRunDetail, TaskType } from "../types";
 import { useT, t } from "../i18n";
 
 // 后端 status 字段是自由字符串，这里按已知取值映射，未知取值兜底为 unknown
@@ -88,6 +89,8 @@ export default function Accounts() {
   const [detail, setDetail] = useState<Account | null>(null);
   // 领取积分明细弹窗目标（null = 关闭）
   const [earnFor, setEarnFor] = useState<{ uid: string; name: string } | null>(null);
+  // 切号时要复制哪些会话（勾选清单）
+  const [switchPick, setSwitchPick] = useState<{ acc: Account; sessions: ClientSessionBrief[]; authFile?: string } | null>(null);
   const [lastRun, setLastRun] = useState<TaskRun | null>(null);
   const [acctNames, setAcctNames] = useState<Record<string, string>>({});
   const [taskDetail, setTaskDetail] = useState<TaskRunDetail | null>(null);
@@ -656,6 +659,18 @@ export default function Accounts() {
     }
   };
 
+  // 执行切换：ids 为 null 表示沿用上游默认（全量克隆）；否则只复制勾选的会话。
+  const doSwitch = async (acc: Account, ids: string[] | null, authFile?: string) => {
+    toast.info(t("切换执行中…"), authFile);
+    try {
+      if (ids === null) await clientSwitchApi.switch(acc.uid);
+      else await clientSwitchApi.switchWithSessions(acc.uid, ids);
+      toast.success(t("切换完成"), t("官方客户端已重启，请在新窗口确认登录状态"));
+    } catch (e) {
+      toast.error(t("切换失败"), errText(e));
+    }
+  };
+
   // 设为客户端登录：把该账号凭证写入官方登录位并重启客户端（先 precheck 展示风险）。
   const switchClient = async (acc: Account) => {
     let pre;
@@ -669,23 +684,23 @@ export default function Accounts() {
       toast.error(t("无法切换"), pre.warnings);
       return;
     }
+    // 有可复制的会话 → 先让用户勾选要复制哪些。
+    // 上游默认是把当前账号全部会话克隆一份，来回切号会把同名会话指数级堆叠。
+    const pickable = pre.sessions ?? [];
+    if (pickable.length > 0) {
+      setSwitchPick({ acc, sessions: pickable, authFile: pre.officialAuthFile });
+      return;
+    }
     const ok = await confirmDialog({
       title: t("设为客户端登录"),
       desc: t(
-        "将备份官方登录文件 → 退出官方客户端 → 克隆当前账号的会话到 {name}（源账号会话保留，自动备份会话库）→ 写入登录凭证并清理登出标记 → 重启客户端。当前客户端窗口会被关闭，请先保存工作。",
-        { name: acc.nickname || acc.uid },
+        "将备份官方登录文件 → 退出官方客户端 → 写入登录凭证并清理登出标记 → 重启客户端。当前客户端窗口会被关闭，请先保存工作。",
       ),
       danger: false,
       confirmText: t("开始切换"),
     });
     if (!ok) return;
-    toast.info(t("切换执行中…"), pre.officialAuthFile);
-    try {
-      await clientSwitchApi.switch(acc.uid);
-      toast.success(t("切换完成"), t("官方客户端已重启，请在新窗口确认登录状态"));
-    } catch (e) {
-      toast.error(t("切换失败"), errText(e));
-    }
+    await doSwitch(acc, null, pre.officialAuthFile);
   };
 
   // 客户端切换进度：每步实时 toast（备份/退出/写入/启动）
@@ -732,6 +747,24 @@ export default function Accounts() {
       toast.error(t("恢复失败"), errText(e));
     } finally {
       setRestoring("");
+    }
+  };
+
+  // 删除官方登录位备份文件：只删备份目录里的 .info，不动当前登录位
+  const deleteSwitchBackup = async (name: string) => {
+    const ok = await confirmDialog({
+      title: t("删除登录备份"),
+      desc: t("将删除备份文件 {name}。删除后无法再恢复到这次的登录状态。", { name }),
+      danger: true,
+      confirmText: t("删除"),
+    });
+    if (!ok) return;
+    try {
+      await clientSwitchApi.deleteBackup(name);
+      toast.success(t("备份已删除"), name);
+      await loadSwitchBackups();
+    } catch (e) {
+      toast.error(t("删除备份失败"), errText(e));
     }
   };
 
@@ -786,8 +819,10 @@ export default function Accounts() {
       <div className="page-head">
         <div>
           <h1>{t("账号管理")}</h1>
-          <p>
-            {t("来源：凭证目录")} {list.data?.authDir ?? "—"} · {t("共")} {total} {t("个（在线")} {list.data?.onlineCount ?? 0} {t("个）")}
+          <p className="head-note">
+            <FolderOpen size={13} strokeWidth={2} />
+            {t("来源：凭证目录")} <span className="mono">{list.data?.authDir ?? "—"}</span>
+            {t(" · 共 {n} 个（在线 {m} 个）", { n: total, m: list.data?.onlineCount ?? 0 })}
           </p>
         </div>
         <div className="head-actions">
@@ -799,14 +834,6 @@ export default function Accounts() {
           </button>
           <button className="btn btn-ghost" onClick={exportCredentials}>
             <Download size={13} strokeWidth={2} /> {t("导出凭证")}
-          </button>
-          <button
-            className="btn btn-soft"
-            disabled={!selected.size }
-            data-tip={selected.size ? t("对已选 {n} 个账号执行签到", { n: selected.size }) : t("先勾选账号（或点表头全选）")}
-            onClick={() => runTask("checkin", [...selected])}
-          >
-            <Play size={13} strokeWidth={2} /> {t("批量签到")}{selected.size > 0 ? ` (${selected.size})` : ""}
           </button>
           <button
             className="btn btn-primary"
@@ -864,22 +891,24 @@ export default function Accounts() {
             {switchBackups.map((b) => {
               const name = String(b.name ?? "");
               return (
-                <div
-                  key={name}
-                  style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "6px 0" }}
-                >
-                  <span style={{ fontSize: 12 }}>
-                    {String(b.time ?? name)}
-                    <span className="sub" style={{ marginLeft: 8 }}>{name}</span>
-                  </span>
+                <div key={name} className="backup-row">
+                  <span className="bn">{name}</span>
+                  <span className="bt">{String(b.time ?? name)}</span>
                   <button
-                    className="btn btn-soft"
+                    className="btn btn-soft sm"
                     disabled={restoring !== ""}
                     data-tip={t("写回该备份并重启客户端")}
                     onClick={() => void restoreSwitchBackup(name)}
                   >
                     {restoring === name ? <Loader2 size={13} className="spin" /> : <Upload size={13} strokeWidth={2} />}
                     {t("恢复")}
+                  </button>
+                  <button
+                    className="btn btn-danger-soft sm"
+                    data-tip={t("删除该备份文件")}
+                    onClick={() => void deleteSwitchBackup(name)}
+                  >
+                    <Trash2 size={13} strokeWidth={2} /> {t("删除")}
                   </button>
                 </div>
               );
@@ -1004,8 +1033,8 @@ export default function Accounts() {
         <span className="muted" style={{ fontSize: 12 }}>{t("共 {n} 条", { n: total })}</span>
       </div>
 
-      <div className="card" style={{ overflow: "hidden" }}>
-        <table className="tbl">
+      <div className="card" style={{ overflowX: "auto" }}>
+        <table className="tbl tbl-nowrap">
           <thead>
             <tr>
               <th style={{ width: 38 }}>
@@ -1013,8 +1042,14 @@ export default function Accounts() {
                   {allSelected && <Check size={11} strokeWidth={3} />}
                 </span>
               </th>
-              <th>{t("账号")}</th><th>{t("区域")}</th><th>{t("状态")}</th><th>{t("积分余额")}</th>
-              <th>{t("Token 有效期")}</th><th>{t("最近签到")}</th><th>{t("最近活动")}</th><th style={{ width: 208 }}>{t("操作")}</th>
+              <th style={{ width: 230 }}>{t("账号")}</th>
+              <th style={{ width: 62 }}>{t("区域")}</th>
+              <th style={{ width: 118 }}>{t("状态")}</th>
+              <th style={{ width: 100 }}>{t("积分余额")}</th>
+              <th style={{ width: 150 }}>{t("Token 有效期")}</th>
+              <th style={{ width: 148 }}>{t("最近签到")}</th>
+              <th style={{ width: 148 }}>{t("最近活动")}</th>
+              <th style={{ width: 240 }}>{t("操作")}</th>
             </tr>
           </thead>
           <tbody>
@@ -1121,6 +1156,14 @@ export default function Accounts() {
             {deepRefreshing || busyTypes.includes("keepalive") ? <Loader2 size={12} className="spin" /> : <RefreshCw size={12} strokeWidth={2} />}
             {t("刷新")}
           </button>
+          <button
+            className="btn btn-soft sm"
+            disabled={!selected.size}
+            data-tip={selected.size ? t("对已选 {n} 个账号执行签到", { n: selected.size }) : t("先勾选账号（或点表头全选）")}
+            onClick={() => runTask("checkin", [...selected])}
+          >
+            <Play size={12} strokeWidth={2} /> {t("批量签到")}{selected.size > 0 ? ` (${selected.size})` : ""}
+          </button>
           <button className="btn btn-soft sm" disabled={!selected.size} data-tip={t("对已选账号执行猫猫旅行")} onClick={() => runTask("travel", [...selected])}>{t("批量旅行")}{selected.size > 0 ? ` (${selected.size})` : ""}</button>
           <button className="btn btn-soft sm" disabled={!selected.size} data-tip={t("对已选账号执行保活（含余额/模型刷新）")} onClick={() => runTask("keepalive", [...selected])}>{t("批量保活")}{selected.size > 0 ? ` (${selected.size})` : ""}</button>
           <button
@@ -1214,6 +1257,21 @@ export default function Accounts() {
           同 z-index 时 DOM 靠后的那个叠在上面 */}
       {earnFor && (
         <CreditDetailDialog uid={earnFor.uid} name={earnFor.name} onClose={() => setEarnFor(null)} />
+      )}
+
+      {/* 切号前勾选要复制哪些会话（上游默认全量复制，来回切号会堆出同名副本） */}
+      {switchPick && (
+        <SessionPickerDialog
+          sessions={switchPick.sessions}
+          targetName={switchPick.acc.nickname || switchPick.acc.uid}
+          onCancel={() => setSwitchPick(null)}
+          onConfirm={(ids) => {
+            const acc = switchPick.acc;
+            const authFile = switchPick.authFile;
+            setSwitchPick(null);
+            void doSwitch(acc, ids, authFile);
+          }}
+        />
       )}
 
       {taskDetail && createPortal(

@@ -28,6 +28,14 @@ func (a *ClientSwitchAPI) Switch(ctx context.Context, uid string) error {
 	return a.service.ClientSwitchAccount(uid)
 }
 
+// SwitchWithSessions 执行切换，sessionIds 指定要克隆到目标账号的会话。
+//
+// 会话清单由 Precheck 返回的 sessions 字段给出（当前登录账号可克隆的本地会话），
+// 前端在这里勾选；传空数组表示一个会话都不复制。
+func (a *ClientSwitchAPI) SwitchWithSessions(ctx context.Context, uid string, sessionIds []string) error {
+	return a.service.ClientSwitchAccountWithSessions(uid, sessionIds)
+}
+
 // Backups 列出切换时自动备份的官方登录文件（可手工还原）
 func (a *ClientSwitchAPI) Backups(ctx context.Context) []map[string]any {
 	return a.service.ClientSwitchBackups()
@@ -37,4 +45,9 @@ func (a *ClientSwitchAPI) Backups(ctx context.Context) []map[string]any {
 // 用于切换失败或客户端误登出后，一键回到备份时的登录状态。
 func (a *ClientSwitchAPI) Restore(ctx context.Context, name string) error {
 	return a.service.ClientRestoreAuthBackupByName(name)
+}
+
+// DeleteBackup 删除指定的官方登录位备份文件（只删备份，不动当前登录位）。
+func (a *ClientSwitchAPI) DeleteBackup(ctx context.Context, name string) error {
+	return a.service.ClientDeleteSwitchBackup(name)
 }

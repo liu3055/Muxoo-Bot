@@ -16,6 +16,7 @@ import {
   Download,
   ArrowUpRight,
   Zap,
+  LifeBuoy,
 } from "lucide-react";
 import { accountsApi, gatewayApi, systemApi } from "../../services/api";
 import { useT } from "../../i18n";
@@ -30,6 +31,12 @@ interface NavItem {
 
 const APP_DOWNLOAD_URL = "https://www.workbuddy.cn/events/invite?inviteCode=7gqrh3nhlnfaxlcm";
 
+/**
+ * 左侧导航：白色宽侧栏。
+ *
+ * 结构与参考图一致：品牌区（图标 + 名称 + 副标题）→ 主菜单分组 → 其他分组 →
+ * 底部状态卡。激活项是实心主色药丸，未激活项是浅灰底。
+ */
 export default function Sidebar() {
   const { pathname } = useLocation();
   const t = useT();
@@ -67,17 +74,12 @@ export default function Sidebar() {
 
   const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
     {
-      title: t("概览"),
+      title: t("主菜单"),
       items: [
-        { to: "/", label: t("仪表盘"), icon: <LayoutDashboard size={17} strokeWidth={1.9} /> },
+        { to: "/", label: t("控制台"), icon: <LayoutDashboard size={17} strokeWidth={1.9} /> },
+        { to: "/accounts", label: t("账号管理"), icon: <Users size={17} strokeWidth={1.9} />, badge: accountCount === null ? undefined : String(accountCount) },
         { to: "/tokens", label: t("Token 消耗"), icon: <BarChart3 size={17} strokeWidth={1.9} /> },
         { to: "/client-tokens", label: t("客户端消耗"), icon: <AppWindow size={17} strokeWidth={1.9} /> },
-        {
-          to: "/accounts",
-          label: t("账号管理"),
-          icon: <Users size={17} strokeWidth={1.9} />,
-          badge: accountCount === null ? undefined : String(accountCount),
-        },
         { to: "/keys", label: t("API 密钥"), icon: <KeyRound size={17} strokeWidth={1.9} /> },
       ],
     },
@@ -90,7 +92,6 @@ export default function Sidebar() {
         { to: "/plugins", label: t("插件中心"), icon: <Package size={17} strokeWidth={1.9} /> },
         { to: "/skills", label: t("技能市场"), icon: <Puzzle size={17} strokeWidth={1.9} /> },
         { to: "/prompts", label: t("提效指令库"), icon: <Sparkles size={17} strokeWidth={1.9} /> },
-        { to: "/logs", label: t("日志查看"), icon: <ScrollText size={17} strokeWidth={1.9} /> },
       ],
     },
   ];
@@ -105,11 +106,11 @@ export default function Sidebar() {
 
   return (
     <aside className="sidebar">
-      <div className="brand">
-        <img className="logo-mark" src="/appicon.png" alt="BuddyBot" draggable={false} />
+      <div className="brand" data-tip={`Muxoo-Bot${version ? ` · v${version}` : ""}`}>
+        <img className="logo-mark" src="/appicon.svg" alt="Muxoo-Bot" draggable={false} />
         <div className="brand-text">
           <b>
-            BuddyBot
+            Muxoo-Bot
             {version && <span className="tb-ver">v{version}</span>}
           </b>
           <small>{t("WorkBuddy 控制台")}</small>
@@ -138,6 +139,20 @@ export default function Sidebar() {
             ))}
           </div>
         ))}
+
+        <div className="nav-section">
+          <div className="nav-label">
+            <span>{t("其他")}</span>
+          </div>
+          <a href="#/logs" className="nav-item" data-tip={t("日志查看")} data-tip-pos="right">
+            <ScrollText size={17} strokeWidth={1.9} />
+            <span>{t("日志查看")}</span>
+          </a>
+          <a href="#/settings" className="nav-item" data-tip={t("设置")} data-tip-pos="right">
+            <LifeBuoy size={17} strokeWidth={1.9} />
+            <span>{t("帮助与设置")}</span>
+          </a>
+        </div>
       </nav>
 
       <div className="side-foot">
@@ -162,25 +177,18 @@ export default function Sidebar() {
           data-tip={`${t("网关服务")} · ${status?.running ? t("运行中") : t("已停止")}${status?.listen ? ` · ${t("监听 {addr}", { addr: status.listen })}` : ""}`}
           data-tip-pos="right"
         >
-          {/* 折叠态：仅显示图标 + 状态圆点 */}
-          <span className="gw-mini">
-            <Server size={16} strokeWidth={2} />
+          <span className="gw-ico">
+            <Server size={15} strokeWidth={2.1} />
             <i className={`gw-dot${status?.running ? "" : " off"}`} />
           </span>
-          <div className="gw-full">
-            <div className="row">
-              <span className="t">{t("网关服务")}</span>
-              <span className={`v${status?.running ? "" : " off"}`}>
-                {status?.running ? t("运行中") : t("已停止")}
-              </span>
-            </div>
-            <div className="row" style={{ marginTop: 5 }}>
-              <span className="t" style={{ fontWeight: 500 }}>{t("监听 {addr}", { addr: status?.listen ?? ":7863" })}</span>
-              <span className="t">{t("{n} 账号", { n: total })}</span>
-            </div>
-            <div className="bar">
-              <i style={{ width: `${pct}%` }} />
-            </div>
+          <div className="gw-text">
+            <b>{t("网关服务")}</b>
+            <small>
+              {status?.running ? t("运行中") : t("已停止")} · {t("{n} 个账号", { n: total })}
+            </small>
+          </div>
+          <div className="gw-bar">
+            <i style={{ width: `${pct}%` }} />
           </div>
         </div>
       </div>

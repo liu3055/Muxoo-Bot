@@ -64,7 +64,7 @@ func (g *Gateway) Start(addr string) error {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		if isAddrInUse(err) {
-			return fmt.Errorf("监听 %s 失败：端口已被占用（很可能已有 BuddyBot 实例在运行，请检查系统托盘；也可在设置中更换监听端口）", addr)
+			return fmt.Errorf("监听 %s 失败：端口已被占用（很可能已有 Muxoo-Bot 实例在运行，请检查系统托盘；也可在设置中更换监听端口）", addr)
 		}
 		return fmt.Errorf("监听 %s 失败: %w", addr, err)
 	}

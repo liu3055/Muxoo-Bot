@@ -1450,7 +1450,7 @@ function EnhanceSection() {
         <div className="card-h">
           <div>
             <h3>{t("开机自启")}</h3>
-            <div className="sub">{t("登录系统后自动启动 BuddyBot · LaunchAgent / 注册表 Run / XDG autostart")}</div>
+            <div className="sub">{t("登录系统后自动启动 Muxoo-Bot · LaunchAgent / 注册表 Run / XDG autostart")}</div>
           </div>
           <span className={`badge ${autoStart?.enabled ? "b-green" : "b-gray"}`}>
             <span className="d" />
@@ -1470,7 +1470,7 @@ function EnhanceSection() {
               desc={
                 autoStart.enabled
                   ? t("已注册为系统登录项，下次登录系统时自动启动（启动后隐藏到托盘）")
-                  : autoStart.note || t("开启后注册为系统登录项，登录系统时自动启动 BuddyBot")
+                  : autoStart.note || t("开启后注册为系统登录项，登录系统时自动启动 Muxoo-Bot")
               }
             >
               <button className="btn btn-soft sm" disabled={busy === "autostart"} onClick={() => void toggleAutoStart()}>
@@ -2178,7 +2178,7 @@ function AboutSection({ sys, meta }: { sys: SystemInfo; meta: Bundle["meta"] }) 
         )}
         <div className="notice" style={{ marginTop: 14 }}>
           <Info size={15} />
-          <span>BuddyBot · {t("WorkBuddy 账号池与网关控制台")} · Wails v3 + React 18</span>
+          <span>Muxoo-Bot · {t("WorkBuddy 账号池与网关控制台")} · Wails v3 + React 18</span>
         </div>
       </div>
     </div>

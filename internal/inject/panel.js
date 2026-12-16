@@ -54,8 +54,8 @@
     "跟随主程序（客户端重启后生效）": "Follow the host app (takes effect after the client restarts)",
     "已切换语言，刷新页面生效…": "Language changed; reloading to apply…",
     // FAB
-    "BuddyBot 悬浮机器人，点击打开面板，可拖动": "BuddyBot floating robot — click to open the panel, draggable",
-    "BuddyBot 悬浮机器人": "BuddyBot floating robot",
+    "Muxoo-Bot 悬浮机器人，点击打开面板，可拖动": "Muxoo-Bot floating robot — click to open the panel, draggable",
+    "Muxoo-Bot 悬浮机器人": "Muxoo-Bot floating robot",
     "在线账号 / 今日 Token 消耗": "Online accounts / tokens used today",
     "有积分将在 72h 内到期": "Some credits expire within 72h",
     // 账号 Tab
@@ -190,8 +190,8 @@
     "体检发现异常项，见详情": "Issues found — see details",
     "关于": "About",
     "由桌面端注入 · 主题/外观在「主题」Tab": "Injected by the desktop app · theme/appearance in the Theme tab",
-    "完整设置（网关 / 定时任务 / 备份 / 更新）请打开桌面端 BuddyBot 控制台。":
-      "For full settings (gateway / schedules / backups / updates) open the BuddyBot desktop console.",
+    "完整设置（网关 / 定时任务 / 备份 / 更新）请打开桌面端 Muxoo-Bot 控制台。":
+      "For full settings (gateway / schedules / backups / updates) open the Muxoo-Bot desktop console.",
     // 账号池 / 客户端会话
     "当前": "Current",
     "⚠ 72h 内到期 %s": "⚠ %s expiring in 72h",
@@ -487,7 +487,7 @@
   // ---------- 悬浮机器人 ----------
   var fab = document.createElement("div");
   fab.id = "wbdesk-fab";
-  fab.title = T("BuddyBot 悬浮机器人，点击打开面板，可拖动");
+  fab.title = T("Muxoo-Bot 悬浮机器人，点击打开面板，可拖动");
   fab.innerHTML =
     '<span id="wbdesk-fab-stat" title="' + T("在线账号 / 今日 Token 消耗") + '"></span>' +
     '<span id="wbdesk-fab-badge" title="' + T("有积分将在 72h 内到期") + '"></span>' +
@@ -526,7 +526,7 @@
   var panel = document.createElement("div");
   panel.id = "wbdesk-panel";
   panel.innerHTML =
-    '<div class="p-head"><div class="p-title"><img class="p-logo" src="' + APP_LOGO + '" alt="BuddyBot"/>BuddyBot</div>' +
+    '<div class="p-head"><div class="p-title"><img class="p-logo" src="' + APP_LOGO + '" alt="Muxoo-Bot"/>Muxoo-Bot</div>' +
     '<button class="p-close" id="wbdesk-close" title="' + T("关闭") + '">✕</button></div>' +
     '<div class="p-tabs">' +
     tabBtn("account", T("账号")) + tabBtn("task", T("任务")) + tabBtn("prompts", T("指令")) + tabBtn("theme", T("主题")) + tabBtn("model", T("模型")) + tabBtn("enh", T("增强")) + tabBtn("setting", T("设置")) +
@@ -661,8 +661,8 @@
     "</div>" +
     '<div class="grp"><span class="grp-t">' + T("关于") + '</span></div>' +
     '<div class="card">' +
-    '<div class="row"><span class="lbl"><b>' + T("BuddyBot 悬浮机器人") + '</b><em>' + T("由桌面端注入 · 主题/外观在「主题」Tab") + '</em></span></div>' +
-    '<div class="tip">' + T("完整设置（网关 / 定时任务 / 备份 / 更新）请打开桌面端 BuddyBot 控制台。") + '</div>' +
+    '<div class="row"><span class="lbl"><b>' + T("Muxoo-Bot 悬浮机器人") + '</b><em>' + T("由桌面端注入 · 主题/外观在「主题」Tab") + '</em></span></div>' +
+    '<div class="tip">' + T("完整设置（网关 / 定时任务 / 备份 / 更新）请打开桌面端 Muxoo-Bot 控制台。") + '</div>' +
     "</div>" +
     "</div>" +
     "</div>";

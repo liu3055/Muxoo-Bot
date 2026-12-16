@@ -10,6 +10,7 @@ import { confirmDialog, toast } from "../common/Feedback";
 import CloseAskDialog from "./CloseAskDialog";
 import { EVENT, onEvent } from "../../services/events";
 import { setLang, useLang, useT } from "../../i18n";
+import { pageTitle } from "../../nav";
 import type { GatewayStatus, InjectStatus, UpdateInfo } from "../../types";
 
 interface Props {
@@ -188,7 +189,7 @@ export default function TitleBar({ collapsed, onToggleCollapse }: Props) {
   // 退出：二次确认后停止网关/注入并退出（防误触）
   const quitAfterConfirm = async () => {
     const ok = await confirmDialog({
-      title: t("退出 BuddyBot？"),
+      title: t("退出 Muxoo-Bot？"),
       desc: t("退出后将停止网关、注入与所有后台任务。"),
       danger: true,
       confirmText: t("退出程序"),
@@ -283,12 +284,14 @@ export default function TitleBar({ collapsed, onToggleCollapse }: Props) {
         <div className="tb-left">
           {trafficLights}
           {foldBtn}
+          <span className="tb-brand">{pageTitle(pathname)}</span>
           {checkBtn}
         </div>
       ) : (
         <div className="tb-left">
           <div style={{ width: 8 }} />
           {foldBtn}
+          <span className="tb-brand">{pageTitle(pathname)}</span>
           {checkBtn}
         </div>
       )}

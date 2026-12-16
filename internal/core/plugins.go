@@ -10,7 +10,7 @@ import (
 )
 
 // ============================================================
-// 插件中心：把 BuddyBot 的本机能力以「辅助插件」形式接入编程智能体。
+// 插件中心：把 Muxoo-Bot 的本机能力以「辅助插件」形式接入编程智能体。
 //
 // 定位：只做「辅助 agent 使用」的扩展，不驱动/编排 agent——
 //   mcp          本机数据（账号池/单价表/会话日志）作为 MCP 工具暴露
@@ -163,7 +163,7 @@ type PluginApplyResult struct {
 }
 
 // selfExecutable 当前可执行文件路径：写的 hook 脚本与 MCP 配置都指向它。
-// macOS 打包后即 .app/Contents/MacOS/BuddyBot，指针稳定。
+// macOS 打包后即 .app/Contents/MacOS/Muxoo-Bot，指针稳定。
 func selfExecutable() string {
 	p, err := os.Executable()
 	if err != nil {
@@ -551,7 +551,7 @@ func pluginWriteFail(writeErr error, undone []string) error {
 func (s *Service) applyMCP() (*PluginApplyResult, error) {
 	exe := selfExecutable()
 	if exe == "" {
-		return nil, fmt.Errorf("无法定位 BuddyBot 可执行文件，MCP 配置未写入")
+		return nil, fmt.Errorf("无法定位 Muxoo-Bot 可执行文件，MCP 配置未写入")
 	}
 	root := s.AgentBackupRoot()
 	res := &PluginApplyResult{Plugin: "mcp"}
@@ -764,7 +764,7 @@ func (s *Service) removeRules() (*PluginApplyResult, error) {
 
 // mdcFrontmatter Cursor 规则的必需 frontmatter（alwaysApply = 始终生效）
 func mdcFrontmatter() string {
-	return "---\ndescription: BuddyBot 同步的编码规范\nalwaysApply: true\n---\n\n"
+	return "---\ndescription: Muxoo-Bot 同步的编码规范\nalwaysApply: true\n---\n\n"
 }
 
 // ---------- 钩子脚本 ----------
@@ -801,7 +801,7 @@ func hookEventOf(kind string) string {
 func (s *Service) applyHook(id string) (*PluginApplyResult, error) {
 	exe := selfExecutable()
 	if exe == "" {
-		return nil, fmt.Errorf("无法定位 BuddyBot 可执行文件，钩子未写入")
+		return nil, fmt.Errorf("无法定位 Muxoo-Bot 可执行文件，钩子未写入")
 	}
 	kind := hookKindOf(id)
 	script := hookPath(kind)
@@ -914,7 +914,7 @@ func (s *Service) removeHook(id string) (*PluginApplyResult, error) {
 func hookScript(kind, exe string) string {
 	sub := map[string]string{"safety": "hook-guard", "context": "hook-context", "notify": "hook-notify"}[kind]
 	return "#!/bin/sh\n" +
-		"# BuddyBot 插件中心生成：重装会覆盖本文件\n" +
+		"# Muxoo-Bot 插件中心生成：重装会覆盖本文件\n" +
 		"# 用途：" + hookEventOf(kind) + " 钩子，判定逻辑在「" + filepath.Base(exe) + " " + sub + "」子命令里\n" +
 		"exec " + shellQuote(exe) + " " + sub + "\n"
 }

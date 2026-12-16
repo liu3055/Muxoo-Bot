@@ -196,7 +196,7 @@ export default function Ferry() {
           <span className="badge b-blue"><span className="d" />{t("可用 {n} 个", { n: available })}</span>
         </div>
         <div className="card-b">
-          <table className="tbl">
+          <table className="tbl tbl-nowrap">
             <thead>
               <tr>
                 <th>{t("模型")}</th><th>{t("能力")}</th><th>{t("判定")}</th>

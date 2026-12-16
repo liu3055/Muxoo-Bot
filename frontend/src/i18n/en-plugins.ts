@@ -5,8 +5,8 @@
 export const en: Record<string, string> = {
   // ---------- 侧边栏 / 页面 ----------
   "插件中心": "Plugin Center",
-  "把 BuddyBot 的能力以插件形式交给编程智能体使用：不接管、不驱动 agent，只提供数据与方法。":
-    "Hand BuddyBot's capabilities to coding agents as plugins: not orchestrating them, just providing data and methods.",
+  "把 Muxoo-Bot 的能力以插件形式交给编程智能体使用：不接管、不驱动 agent，只提供数据与方法。":
+    "Hand Muxoo-Bot's capabilities to coding agents as plugins: not orchestrating them, just providing data and methods.",
   "所有写入都会先备份；卸载只移除本插件写入的内容，你自己的配置不受影响。":
     "Every write is backed up first; uninstalling removes only what the plugin wrote — your own config stays untouched.",
 

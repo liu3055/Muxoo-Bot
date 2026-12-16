@@ -14,7 +14,7 @@ import (
 
 const runKeyPath = `Software\Microsoft\Windows\CurrentVersion\Run`
 
-const autoStartValueName = "BuddyBot"
+const autoStartValueName = "Muxoo-Bot"
 
 func setAutoStartPlatform(on bool) error {
 	key, err := registry.OpenKey(registry.CURRENT_USER, runKeyPath, registry.SET_VALUE|registry.QUERY_VALUE)

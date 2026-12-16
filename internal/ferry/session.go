@@ -71,7 +71,7 @@ func (b *Backend) Complete(ctx context.Context, request *Request, meta *requestM
 	}
 
 	payload, err := b.request(ctx, "/session", http.MethodPost, map[string]any{
-		"title":      "BuddyBot Ferry",
+		"title":      "Muxoo-Bot Ferry",
 		"permission": permissionEntries(nativePermissions),
 	}, 30*time.Second)
 	if err != nil {

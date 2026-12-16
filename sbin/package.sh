@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # sbin/package.sh — 本地打包生产版本
 # 用法: sbin/package.sh [--zip]
-#   darwin:  bin/BuddyBot.app；--zip 额外产出 bin/BuddyBot-darwin-<arch>.zip（与发布产物同名，可用于应用内自动更新）
-#   windows: bin/BuddyBot.exe（便携版），并复制为 bin/BuddyBot-windows-amd64.exe
+#   darwin:  bin/Muxoo-Bot.app；--zip 额外产出 bin/Muxoo-Bot-darwin-<arch>.zip（与发布产物同名，可用于应用内自动更新）
+#   windows: bin/Muxoo-Bot.exe（便携版），并复制为 bin/Muxoo-Bot-windows-amd64.exe
 # 可选环境变量: ARCH=arm64|amd64（默认本机架构）
 source "$(dirname "$0")/common.sh"
 require_wails3

@@ -333,7 +333,7 @@ func TestCloneClientSessionsAt(t *testing.T) {
 	dbPath := filepath.Join(root, "workbuddy.db")
 	backupDir := filepath.Join(root, "clientswitch")
 
-	n, err := cloneClientSessionsAt(root, backupDir, "uid-a", "uid-b")
+	n, err := cloneClientSessionsAt(root, backupDir, "uid-a", "uid-b", nil)
 	if err != nil {
 		t.Fatalf("克隆失败: %v", err)
 	}
@@ -435,14 +435,14 @@ func TestCloneClientSessionsAt(t *testing.T) {
 // 7. 克隆边界：同账号 / 空 uid / 库不存在 都应静默成功；缺 projects/ 明确报错
 func TestCloneClientSessionsAt_Noop(t *testing.T) {
 	root := newSessionTestRoot(t)
-	if n, err := cloneClientSessionsAt(root, t.TempDir(), "uid-a", "uid-a"); err != nil || n != 0 {
+	if n, err := cloneClientSessionsAt(root, t.TempDir(), "uid-a", "uid-a", nil); err != nil || n != 0 {
 		t.Fatalf("同账号应为空操作: n=%d err=%v", n, err)
 	}
-	if n, err := cloneClientSessionsAt(root, t.TempDir(), "", "uid-b"); err != nil || n != 0 {
+	if n, err := cloneClientSessionsAt(root, t.TempDir(), "", "uid-b", nil); err != nil || n != 0 {
 		t.Fatalf("空来源应为空操作: n=%d err=%v", n, err)
 	}
 	missing := t.TempDir()
-	if n, err := cloneClientSessionsAt(missing, t.TempDir(), "uid-a", "uid-b"); err != nil || n != 0 {
+	if n, err := cloneClientSessionsAt(missing, t.TempDir(), "uid-a", "uid-b", nil); err != nil || n != 0 {
 		t.Fatalf("库不存在应为空操作: n=%d err=%v", n, err)
 	}
 
@@ -456,7 +456,7 @@ func TestCloneClientSessionsAt_Noop(t *testing.T) {
 		t.Fatalf("建表失败: %v", err)
 	}
 	db.Close()
-	if _, err := cloneClientSessionsAt(half, t.TempDir(), "uid-a", "uid-b"); err == nil {
+	if _, err := cloneClientSessionsAt(half, t.TempDir(), "uid-a", "uid-b", nil); err == nil {
 		t.Fatal("缺 projects/ 时应明确报错")
 	}
 }

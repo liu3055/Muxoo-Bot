@@ -93,7 +93,7 @@ func guardDecision(allowlist []string, cmd string) (bool, string) {
 			continue
 		}
 		if cmd == p || strings.HasPrefix(cmd, p+" ") {
-			return true, "命中 BuddyBot 安全命令白名单：" + p
+			return true, "命中 Muxoo-Bot 安全命令白名单：" + p
 		}
 	}
 	return false, ""
@@ -211,7 +211,7 @@ func contextBriefing(svc *Service) string {
 	}
 	dash := svc.Stats().Dashboard(1)
 	var b strings.Builder
-	b.WriteString("【BuddyBot 资源简报】")
+	b.WriteString("【Muxoo-Bot 资源简报】")
 	fmt.Fprintf(&b, "账号池 %d 个（在线 %d）", len(accounts), online)
 	if known > 0 {
 		fmt.Fprintf(&b, "；已知积分合计 %.0f", credits)
@@ -243,13 +243,13 @@ func RunHookNotify(svc *Service, stdin io.Reader) {
 	}
 	cfg := svc.GetConfig().Schedule.Notify
 	if !cfg.Enabled || (cfg.PushPlusToken == "" && cfg.BarkURL == "") {
-		return // 未配置推送通道：静默退出（桌面横幅由运行中的 BuddyBot 负责）
+		return // 未配置推送通道：静默退出（桌面横幅由运行中的 Muxoo-Bot 负责）
 	}
 	if !notifyAllowed(in.SessionID) {
 		return // 同一会话刚推过：节流
 	}
 	proj := clientProjectName(in.CWD)
-	title := "BuddyBot：本轮回答完成"
+	title := "Muxoo-Bot：本轮回答完成"
 	body := fmt.Sprintf("项目 %s 完成一轮回答（%s）", proj, time.Now().Format("15:04"))
 	svc.SendNotifyRemote(title, body)
 }

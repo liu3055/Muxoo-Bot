@@ -23,6 +23,13 @@ export function Backups(): $CancellablePromise<({ [_ in string]?: any } | null)[
 }
 
 /**
+ * DeleteBackup 删除指定的官方登录位备份文件（只删备份，不动当前登录位）。
+ */
+export function DeleteBackup(name: string): $CancellablePromise<void> {
+    return $Call.ByID(1043441770, name);
+}
+
+/**
  * Precheck 切换前检查：目标账号 / 官方登录位状态 / 客户端探测 / 跨通道警告
  */
 export function Precheck(uid: string): $CancellablePromise<core$0.ClientSwitchPrecheck | null> {
@@ -43,4 +50,14 @@ export function Restore(name: string): $CancellablePromise<void> {
  */
 export function Switch(uid: string): $CancellablePromise<void> {
     return $Call.ByID(3178885831, uid);
+}
+
+/**
+ * SwitchWithSessions 执行切换，sessionIds 指定要克隆到目标账号的会话。
+ * 
+ * 会话清单由 Precheck 返回的 sessions 字段给出（当前登录账号可克隆的本地会话），
+ * 前端在这里勾选；传空数组表示一个会话都不复制。
+ */
+export function SwitchWithSessions(uid: string, sessionIds: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(706437406, uid, sessionIds);
 }

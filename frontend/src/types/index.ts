@@ -9,6 +9,7 @@ export type {
   AutoStartStatus,
   ChatMessage,
   ClientSession,
+  ClientSessionBrief,
   Config,
   CreditLog,
   Dashboard,

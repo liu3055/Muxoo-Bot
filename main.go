@@ -92,7 +92,7 @@ func main() {
 	}
 
 	app := application.New(application.Options{
-		Name: "BuddyBot",
+		Name: "Muxoo-Bot",
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
@@ -131,7 +131,7 @@ func main() {
 	}
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:      "main", // 供 FocusMainWindow 等按名定位
-		Title:     "BuddyBot",
+		Title:     "Muxoo-Bot",
 		Width:     w,
 		Height:    h,
 		MinWidth:  minW,

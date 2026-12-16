@@ -6,11 +6,11 @@ version: '3'
 # This information is used to generate the build assets.
 info:
   companyName: "WorkBuddy" # The name of the company
-  productName: "BuddyBot" # The name of the application
+  productName: "Muxoo-Bot" # The name of the application
   productIdentifier: "com.workbuddy.desktop" # The unique product identifier
   description: "WorkBuddy API 网关桌面管理端" # The application description
   copyright: "(c) 2026, WorkBuddy" # Copyright text
-  comments: "BuddyBot — WorkBuddy 账号池 / 密钥 / Token 消耗管理" # Comments
+  comments: "Muxoo-Bot — WorkBuddy 账号池 / 密钥 / Token 消耗管理" # Comments
   version: "0.1.0" # The application version
   # cfBundleIconName: "appicon" # The macOS icon name in Assets.car icon bundles (optional)
   #                               # Should match the name of your .icon file without the extension

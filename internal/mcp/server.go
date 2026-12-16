@@ -1,16 +1,16 @@
 // Package mcp 实现最小化的 MCP (Model Context Protocol) stdio server。
 //
-// 目的：把 BuddyBot 的本机数据（账号池状态 / 单价表 / 会话日志）暴露为
+// 目的：把 Muxoo-Bot 的本机数据（账号池状态 / 单价表 / 会话日志）暴露为
 // 编程智能体（Claude Code / Codex / OpenCode 等）可调用的 MCP 工具，
-// 让 agent 在工作中自助查询资源与历史，而不需要 BuddyBot GUI 在前台。
+// 让 agent 在工作中自助查询资源与历史，而不需要 Muxoo-Bot GUI 在前台。
 //
 // 实现说明：MCP stdio 传输是「每行一条 JSON-RPC 2.0 消息」，方法集很小
 // （initialize / tools/list / tools/call / ping），按规范手写即可，
 // 不引入任何第三方依赖（与仓库「零额外依赖」约定一致）。
 //
-// 运行方式：`BuddyBot mcp`（见 main.go 子命令分支）。
+// 运行方式：`Muxoo-Bot mcp`（见 main.go 子命令分支）。
 // 该模式下不启动 GUI / 网关 / 单实例锁，只读 ~/.buddybot 数据，
-// 与运行中的 BuddyBot 主程序互不干扰。
+// 与运行中的 Muxoo-Bot 主程序互不干扰。
 package mcp
 
 import (

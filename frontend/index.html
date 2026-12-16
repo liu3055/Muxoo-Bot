@@ -1,10 +1,19 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" type="image/png" href="/appicon.png" />
-    <title>BuddyBot</title>
+    <title>Muxoo-Bot</title>
+    <script>
+      // 首帧就套用已保存的主题，避免深浅闪烁（默认浅色）
+      try {
+        var t = localStorage.getItem("wb-theme");
+        document.documentElement.dataset.theme = t === "dark" ? "dark" : "light";
+      } catch (e) {
+        document.documentElement.dataset.theme = "light";
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

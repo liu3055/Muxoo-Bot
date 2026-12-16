@@ -176,6 +176,30 @@ export interface ClientSession {
 }
 
 /**
+ * ClientSessionBrief 客户端本地会话摘要（勾选用）
+ */
+export interface ClientSessionBrief {
+    "id": string;
+    "title"?: string;
+    "cwd"?: string;
+
+    /**
+     * Unix 毫秒
+     */
+    "updatedAt"?: number;
+
+    /**
+     * 正文 jsonl 大小（字节）
+     */
+    "bytes"?: number;
+
+    /**
+     * 是否存在正文文件
+     */
+    "hasBody": boolean;
+}
+
+/**
  * ClientSwitchPrecheck 切换前检查结果（前端据此渲染确认信息）
  */
 export interface ClientSwitchPrecheck {
@@ -208,6 +232,11 @@ export interface ClientSwitchPrecheck {
      * 当前账号可迁移的本地会话数
      */
     "localSessions"?: number;
+
+    /**
+     * 当前账号可克隆的本地会话（供切号时勾选）
+     */
+    "sessions"?: ClientSessionBrief[] | null;
     "warnings"?: string;
 }
 

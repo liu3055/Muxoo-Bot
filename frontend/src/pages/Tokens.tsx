@@ -183,7 +183,7 @@ export default function Tokens() {
             </button>
           </div>
           <div className="card-b" style={{ maxHeight: 260, overflow: "auto" }}>
-            <table className="tbl">
+            <table className="tbl tbl-nowrap">
               <thead>
                 <tr>
                   <th>{t("账号")}</th><th>{t("区域")}</th><th>{t("今日消耗")}</th>
@@ -529,7 +529,7 @@ export default function Tokens() {
                   {drill.error && <ErrorBlock message={drill.error} onRetry={() => void drill.reload()} />}
                   {!drill.settled && !drill.error && <LoadingBlock label={t("会话聚合")} />}
                   {drill.settled && !drill.error && (
-                    <table className="tbl">
+                    <table className="tbl tbl-nowrap">
                       <thead>
                         <tr>
                           <th>{t("会话")}</th><th>{t("密钥")}</th><th>{t("请求数")}</th>
@@ -562,7 +562,7 @@ export default function Tokens() {
                                   {sessionLoading && <span className="muted">{t("加载明细…")}</span>}
                                   {!sessionLoading && (sessionRows ?? []).length === 0 && <span className="muted">{t("无请求明细")}</span>}
                                   {!sessionLoading && (sessionRows ?? []).length > 0 && (
-                                    <table className="tbl">
+                                    <table className="tbl tbl-nowrap">
                                       <thead>
                                         <tr>
                                           <th>{t("时间")}</th><th>{t("模型")}</th><th>{t("状态")}</th>

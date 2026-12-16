@@ -77,7 +77,7 @@ func setupTray(app *application.App, svc *core.Service, window application.Windo
 	t.recent.SetEnabled(false) // 纯展示项：最近一次真实动作 / 任务结果
 	menu.AddSeparator()
 
-	menu.Add("退出 BuddyBot").OnClick(func(*application.Context) { app.Quit() })
+	menu.Add("退出 Muxoo-Bot").OnClick(func(*application.Context) { app.Quit() })
 
 	t.bar.SetMenu(menu)
 	t.bar.OnClick(func() { t.show() })
@@ -254,7 +254,7 @@ func (t *tray) updateTooltip(text string) {
 	if t.svc.IsRunning() {
 		st = "运行中"
 	}
-	tooltip := fmt.Sprintf("BuddyBot · WorkBuddy 控制台\n网关 %s · 账号 %d 个", st, len(t.svc.Accounts()))
+	tooltip := fmt.Sprintf("Muxoo-Bot · WorkBuddy 控制台\n网关 %s · 账号 %d 个", st, len(t.svc.Accounts()))
 	if text != "" {
 		tooltip += "\n" + text
 	}

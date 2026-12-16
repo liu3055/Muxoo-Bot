@@ -25,14 +25,14 @@ const siErrAlreadyExists = syscall.Errno(183) // ERROR_ALREADY_EXISTS
 
 // AcquireSingleInstance 尝试持有全局单实例锁；已有实例在运行时弹提示并返回 false。
 func AcquireSingleInstance() (ok bool) {
-	name, _ := syscall.UTF16PtrFromString("Local\\BuddyBot.SingleInstance")
+	name, _ := syscall.UTF16PtrFromString("Local\\Muxoo-Bot.SingleInstance")
 	h, _, err := siProcCreateMutex.Call(0, 0, uintptr(unsafe.Pointer(name)))
 	if h == 0 {
 		return true // 创建互斥体失败（权限等极端情况）：不阻止启动，宁缺勿滥
 	}
 	if err == siErrAlreadyExists {
-		title, _ := syscall.UTF16PtrFromString("BuddyBot")
-		text, _ := syscall.UTF16PtrFromString("BuddyBot 已在运行（可能在系统托盘）。请先退出已运行的实例，或在设置中更换网关端口。")
+		title, _ := syscall.UTF16PtrFromString("Muxoo-Bot")
+		text, _ := syscall.UTF16PtrFromString("Muxoo-Bot 已在运行（可能在系统托盘）。请先退出已运行的实例，或在设置中更换网关端口。")
 		siProcMessageBox.Call(0, uintptr(unsafe.Pointer(text)), uintptr(unsafe.Pointer(title)), 0x40)
 		return false
 	}

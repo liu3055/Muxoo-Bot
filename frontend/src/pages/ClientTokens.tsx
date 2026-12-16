@@ -342,7 +342,7 @@ export default function ClientTokens() {
                     </div>
                   </div>
                   <div className="card-b" style={{ maxHeight: 320, overflow: "auto" }}>
-                    <table className="tbl">
+                    <table className="tbl tbl-nowrap">
                       <thead>
                         <tr>
                           <th>{t("会话")}</th><th>{t("项目")}</th><th>{t("来源")}</th>

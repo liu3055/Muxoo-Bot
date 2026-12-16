@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# sbin/common.sh — BuddyBot 脚本公共配置（被其他 sbin 脚本 source，不直接执行）
+# sbin/common.sh — Muxoo-Bot 脚本公共配置（被其他 sbin 脚本 source，不直接执行）
 # shellcheck shell=bash
 
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)"
-APP_NAME="BuddyBot"
+APP_NAME="Muxoo-Bot"
 UPDATE_REPO="HanoCode/BuddyBot" # GitHub 发布仓库（owner/repo）
 WAILS_VERSION="v3.0.0-beta.23"  # 与 go.mod 保持一致
 

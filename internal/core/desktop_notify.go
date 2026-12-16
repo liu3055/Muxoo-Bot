@@ -79,7 +79,7 @@ func SendDesktopTestNotify() error {
 	}
 	return n.SendNotification(notifications.NotificationOptions{
 		ID:    "wb-desktop-test",
-		Title: "BuddyBot 测试通知",
+		Title: "Muxoo-Bot 测试通知",
 		Body:  "桌面通知工作正常，这是一条测试消息。",
 	})
 }

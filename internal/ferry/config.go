@@ -1,8 +1,8 @@
-// Package ferry 把 OpenCode 的免费模型池摆渡进 BuddyBot 网关。
+// Package ferry 把 OpenCode 的免费模型池摆渡进 Muxoo-Bot 网关。
 //
-// 参考实现为 RuiC-oc-ferry（Node/Electron）。本包是它在 BuddyBot 内的 Go 移植：
+// 参考实现为 RuiC-oc-ferry（Node/Electron）。本包是它在 Muxoo-Bot 内的 Go 移植：
 // 托管一份**隔离的** OpenCode 运行时，按价格字段筛出免费模型，逐个探测它们能否按
-// 客户端（WorkBuddy / Claude Code / …）的工具协议产生动作，把通过的挂到 BuddyBot
+// 客户端（WorkBuddy / Claude Code / …）的工具协议产生动作，把通过的挂到 Muxoo-Bot
 // 网关自身的模型清单上；网关收到这些模型的请求时，经「JSON 信封适配器 + 审批围栏」
 // 转交给隔离 OpenCode。
 //
@@ -64,7 +64,7 @@ const (
 
 // Config 免费额度摆渡的配置（由 core 层注入）
 type Config struct {
-	// DataDir 数据目录，默认 <BuddyBot 数据目录>/ferry
+	// DataDir 数据目录，默认 <Muxoo-Bot 数据目录>/ferry
 	DataDir string
 	// Concurrency 探测并发度：上游对并发敏感，默认 3，上限 6
 	Concurrency int

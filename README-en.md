@@ -1,7 +1,7 @@
-# BuddyBot
+# Muxoo-Bot
 
 <p align="center">
-  <img src="docs/appicon.png" width="72" alt="BuddyBot"/>
+  <img src="docs/appicon.png" width="72" alt="Muxoo-Bot"/>
 </p>
 
 **WorkBuddy Account Pool & Gateway Console** — a cross-platform desktop app (macOS / Windows / Linux) for CodeBuddy account pool management with an OpenAI-compatible gateway.
@@ -14,7 +14,7 @@
 
 ### Support the Project
 
-If BuddyBot has been helpful, consider buying the author a coffee ☕
+If Muxoo-Bot has been helpful, consider buying the author a coffee ☕
 
 <table>
   <tr>

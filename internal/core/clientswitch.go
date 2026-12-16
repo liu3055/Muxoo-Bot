@@ -112,6 +112,7 @@ type ClientSwitchPrecheck struct {
 	CurrentUID       string `json:"currentUid,omitempty"`    // 官方当前登录 uid（明文，取不到为空）
 	LogoutMarker     bool   `json:"logoutMarker"`            // 存在客户端登出标记（启动时会忽略登录文件）
 	LocalSessions    int    `json:"localSessions,omitempty"` // 当前账号可迁移的本地会话数
+	Sessions         []ClientSessionBrief `json:"sessions,omitempty"` // 当前账号可克隆的本地会话（供切号时勾选）
 	Warnings         string `json:"warnings,omitempty"`
 }
 
@@ -149,6 +150,10 @@ func (s *Service) ClientSwitchPrecheck(uid string) (*ClientSwitchPrecheck, error
 		if pre.LocalSessions > 0 && !clientSessionCloneSupportedAt(workbuddyRoot()) {
 			pre.Warnings = joinWarn(pre.Warnings,
 				"客户端数据目录缺少 projects/ 或 sessions 表，本次切换不会克隆会话（目标账号看不到当前账号的历史会话）")
+		}
+		// 可勾选的会话清单（切号时由用户挑要复制哪些；上游默认是全量复制）
+		if pre.LocalSessions > 0 {
+			pre.Sessions = clientLocalSessionsAt(workbuddyRoot(), pre.CurrentUID)
 		}
 	}
 	if pre.OfficialRealm != "" && pre.TargetRealm != "" && pre.OfficialRealm != pre.TargetRealm {
@@ -236,7 +241,29 @@ func clientLocalSessionCountAt(dbPath, uid string) int {
 // 一份新 id 的副本（正文 jsonl + sessions 行 + edge-sync 云端映射）。
 
 // ClientSwitchAccount 执行切换四步流水线，每步发进度事件。同步执行（整体约 5-10 秒）。
+//
+// 会话克隆沿用上游默认：把当前账号名下的本地会话全部克隆一份给目标账号。
 func (s *Service) ClientSwitchAccount(uid string) error {
+	return s.clientSwitchAccount(uid, nil)
+}
+
+// ClientSwitchAccountWithSessions 执行切换，但只克隆 sessionIds 指定的会话。
+//
+// sessionIds 为空（一个都没勾）时**不复制任何会话**：目标账号看不到源账号的历史，
+// 但也不会产生副本——这正是「切号时复制我勾选的会话」要的语义。
+func (s *Service) ClientSwitchAccountWithSessions(uid string, sessionIds []string) error {
+	selected := map[string]bool{}
+	for _, id := range sessionIds {
+		if id != "" {
+			selected[id] = true
+		}
+	}
+	return s.clientSwitchAccount(uid, selected)
+}
+
+// clientSwitchAccount 切换流水线实现。selected 为 nil = 全量克隆；
+// 非 nil 时只克隆白名单内的会话（空白名单 = 不克隆）。
+func (s *Service) clientSwitchAccount(uid string, selected map[string]bool) error {
 	acc, ok := s.FindAccount(uid)
 	if !ok {
 		return fmt.Errorf("账号 %s 不存在", uid)
@@ -277,7 +304,7 @@ func (s *Service) ClientSwitchAccount(uid string) error {
 		})
 	} else if isReloginRequired(rerr) {
 		return fmt.Errorf("账号 %s 的凭证已被轮换作废（refresh token 被服务端拒绝）：" +
-			"该账号在官方客户端登录期间刷新过令牌，池内副本随之失效，请先在 BuddyBot 重新扫码授权该账号", acc.Nickname)
+			"该账号在官方客户端登录期间刷新过令牌，池内副本随之失效，请先在 Muxoo-Bot 重新扫码授权该账号", acc.Nickname)
 	} else {
 		// 网络等临时故障不阻断，按现有凭证继续（与旧行为一致）；若凭证确实已死，
 		// verify 阶段会暴露并自动回滚登录位。
@@ -342,9 +369,22 @@ func (s *Service) ClientSwitchAccount(uid string) error {
 	// 云端映射），源账号会话原样保留——否则切换后侧边栏按 user_id 过滤，原账号的
 	// 历史会话全部不可见；而「改归属」式迁移会让源账号永久失去这些会话。
 	// 失败则回滚登录位（此时客户端已停止，回滚 = 恢复原文），避免「会话归 B、登录仍是 A」的错位。
+	//
+	// selected != nil 时只复制用户勾选的会话；空白名单 = 一个都不复制。
 	if pre.CurrentUID != "" && pre.CurrentUID != uid && pre.LocalSessions > 0 {
-		switchStep("sessions", fmt.Sprintf("克隆当前账号的 %d 个会话到 %s（源账号会话保留）", pre.LocalSessions, acc.Nickname))
-		n, merr := s.cloneClientSessions(pre.CurrentUID, uid)
+		want := pre.LocalSessions
+		all := selected == nil
+		if !all {
+			want = len(selected)
+		}
+		if want == 0 {
+			switchStep("sessions", "本次切换不复制会话（未勾选任何会话）")
+		} else if all {
+			switchStep("sessions", fmt.Sprintf("克隆当前账号的 %d 个会话到 %s（源账号会话保留）", want, acc.Nickname))
+		} else {
+			switchStep("sessions", fmt.Sprintf("克隆勾选的 %d 个会话到 %s（源账号会话保留）", want, acc.Nickname))
+		}
+		n, merr := s.cloneClientSessions(pre.CurrentUID, uid, selected)
 		if merr != nil {
 			if backup != "" {
 				if raw, rerr := os.ReadFile(backup); rerr == nil {
@@ -454,7 +494,7 @@ func verifyClientSession(authFile, uid string, wait time.Duration) error {
 //     池里是秒（Unix），写入要 × 1000；
 //   - refreshExpiresIn / expiresIn 单位是秒；
 //   - 加密信封（$wbEncrypted）由官方在凭证保护策略为 fields/files 时自行生成，
-//     BuddyBot 拿不到 safeStorage key，因此不写加密字段，让官方按 off 策略直接吃 plaintext。
+//     Muxoo-Bot 拿不到 safeStorage key，因此不写加密字段，让官方按 off 策略直接吃 plaintext。
 //
 // nickname 单独传入：LoadUpstreamCred 不解 token payload，取自账号视图，避免重复解析。
 // 派生字段（sessionState / scope / notBeforePolicy）按官方历史 backup 的口径填——
@@ -506,7 +546,7 @@ func buildOfficialAuthFile(cred *UpstreamCred, nickname string) ([]byte, error) 
 		"pluginEnabled": true,
 	}
 
-	// 历史登录账号列表：仅含当前一个（其他账号 BuddyBot 无从得知，避免假数据）
+	// 历史登录账号列表：仅含当前一个（其他账号 Muxoo-Bot 无从得知，避免假数据）
 	accounts := []map[string]any{account}
 
 	sess := map[string]any{
@@ -716,4 +756,30 @@ func (s *Service) ClientSwitchBackups() []map[string]any {
 		out[i], out[j] = out[j], out[i]
 	}
 	return out
+}
+
+// ClientDeleteSwitchBackup 删除指定的官方登录位备份文件。
+//
+// 只允许删备份目录下的 backup-*.info：文件名先取 Base，再校验绝对路径仍在备份目录内，
+// 防止 ../ 之类的越界删除。删掉的只是历史备份，不影响当前登录位。
+func (s *Service) ClientDeleteSwitchBackup(name string) error {
+	name = filepath.Base(strings.TrimSpace(name))
+	if name == "" || !strings.HasPrefix(name, "backup-") || !strings.HasSuffix(name, ".info") {
+		return fmt.Errorf("备份文件名不合法")
+	}
+	absDir, err := filepath.Abs(s.clientSwitchBackupDir())
+	if err != nil {
+		return fmt.Errorf("定位备份目录失败: %w", err)
+	}
+	absPath, err := filepath.Abs(filepath.Join(absDir, name))
+	if err != nil {
+		return fmt.Errorf("定位备份文件失败: %w", err)
+	}
+	if filepath.Dir(absPath) != absDir {
+		return fmt.Errorf("备份文件不在允许的目录内")
+	}
+	if err := os.Remove(absPath); err != nil {
+		return fmt.Errorf("删除备份失败: %w", err)
+	}
+	return nil
 }

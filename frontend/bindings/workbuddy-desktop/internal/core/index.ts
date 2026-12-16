@@ -10,6 +10,7 @@ export type {
     AutoStartStatus,
     ChatMessage,
     ClientSession,
+    ClientSessionBrief,
     ClientSwitchPrecheck,
     ClientTokenSource,
     ClientTokenStats,

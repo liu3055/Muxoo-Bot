@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, CircleUserRound, Coins, Power, RefreshCw, TimerReset, Zap } from "lucide-react";
+import { Activity, Coins, KeyRound, Power, RefreshCw, ScrollText, TimerReset, Users, Zap } from "lucide-react";
 import { gatewayApi, logsApi, statsApi, systemApi } from "../services/api";
 import { broadcastRefresh, errText, useAsync } from "../hooks/useAsync";
 import { EVENT, onEvent } from "../services/events";
@@ -21,13 +21,13 @@ export default function Dashboard() {
   const dash = useAsync<DashboardData>(() => statsApi.dashboard(days), [days]);
   const status = useAsync<GatewayStatus>(() => gatewayApi.status(), []);
   const sys = useAsync<SystemInfo>(() => systemApi.info(), []);
-  const tasks = useAsync(() => logsApi.taskLogs({ page: 1, pageSize: 8 }), []);
+  const tasks = useAsync(() => logsApi.taskLogs({ page: 1, pageSize: 6 }), []);
 
   const load = useCallback(async () => {
     await Promise.all([dash.reload(), status.reload(), sys.reload(), tasks.reload()]);
   }, [dash.reload, status.reload, sys.reload, tasks.reload]);
 
-  // 30s 自动刷新（DESIGN.md Task 2.1）+ 后端事件即时刷新
+  // 30s 自动刷新 + 后端事件即时刷新
   useEffect(() => {
     const timer = setInterval(() => void load(), 30000);
     const onRefresh = () => void load();
@@ -64,146 +64,121 @@ export default function Dashboard() {
   const daily = dash.data?.daily ?? [];
   const hasTraffic = (ov?.requests ?? 0) > 0;
 
+  const onlineRate = ov?.accountsTotal ? Math.round((ov.accountsOnline / ov.accountsTotal) * 100) : 0;
+
   const poolStats = useMemo(
     () => [
-      { name: "在线可用", desc: "正常承接请求", num: status.data?.poolOnline ?? 0, cls: "var(--green)", bg: "var(--green-soft)" },
-      { name: "冷却中", desc: "熔断 / 限速恢复中", num: status.data?.poolCooldown ?? 0, cls: "var(--amber)", bg: "var(--amber-soft)" },
-      { name: "已禁用", desc: "手动停用", num: status.data?.poolDisabled ?? 0, cls: "var(--red)", bg: "var(--red-soft)" },
-      { name: "Token 过期", desc: "需要重新授权", num: status.data?.poolExpired ?? 0, cls: "var(--text-2)", bg: "var(--surface-3)" },
-      { name: "有效期未知", desc: "凭证未提供 expiresAt", num: status.data?.poolUnknown ?? 0, cls: "var(--text-2)", bg: "var(--surface-3)" },
+      { name: "在线可用", num: status.data?.poolOnline ?? 0, cls: "var(--green)" },
+      { name: "冷却中", num: status.data?.poolCooldown ?? 0, cls: "var(--amber)" },
+      { name: "已禁用", num: status.data?.poolDisabled ?? 0, cls: "var(--red)" },
+      { name: "Token 过期", num: status.data?.poolExpired ?? 0, cls: "var(--text-2)" },
+      { name: "有效期未知", num: status.data?.poolUnknown ?? 0, cls: "var(--text-2)" },
     ],
     [status.data],
   );
 
   return (
-    <section className="page">
-      <div className="page-head">
-        <div>
-          <h1>{t("仪表盘")}</h1>
-          <p>
-            {t("账号池与网关运行总览 · 每 30 秒自动刷新")}
-            {dash.data && t(" · 统计口径取近 {n} 天真实记录", { n: days })}
-          </p>
-        </div>
-        <div className="head-actions">
-          <div className="seg">
-            {RANGES.map((r) => (
-              <button key={r.days} className={days === r.days ? "on" : ""} onClick={() => setDays(r.days)}>
-                {t(r.label)}
-              </button>
-            ))}
-          </div>
-            <button className="btn btn-ghost" onClick={() => void load()}>
-            <RefreshCw size={13} strokeWidth={2} /> {t("刷新")}
-          </button>
-          <button className="btn btn-primary" disabled={busy || status.data === null} onClick={toggleGateway}>
-            <Power size={13} strokeWidth={2} /> {status.data?.running ? t("停止网关") : t("启动网关")}
-          </button>
-        </div>
-      </div>
-
+    <section className="page page-dash">
       {status.error && <ErrorBlock message={status.error} onRetry={() => void status.reload()} />}
 
-      <div className="kpis">
-        <div className="card kpi">
-          <div className="top">
-            <div className="label">
-              <span className="ic" style={{ background: "var(--green-soft)", color: "var(--green)" }}>
-                <CircleUserRound size={15} strokeWidth={2} />
-              </span>
-              {t("在线账号")}
-            </div>
-            <span className={`badge ${status.data?.running ? "b-green" : "b-gray"}`}>
-              <span className="d" />
-              {status.data?.running ? t("监听 {addr}", { addr: status.data.listen }) : t("网关停止")}
-            </span>
-          </div>
-          <div className="val">
-            {ov?.accountsOnline ?? 0} <small>/ {ov?.accountsTotal ?? 0}</small>
-          </div>
-          <div className="delta up">
-            {ov && ov.accountsTotal > 0
-              ? t("池内可用率 {p}%", { p: Math.round((ov.accountsOnline / ov.accountsTotal) * 100) })
-              : t("凭证目录暂无账号")}
-          </div>
-        </div>
-
-        <div className="card kpi">
-          <div className="top">
-            <div className="label">
-              <span className="ic" style={{ background: "var(--blue-soft)", color: "var(--blue)" }}>
-                <Activity size={15} strokeWidth={2} />
-              </span>
-              {t("请求量")}
-            </div>
-            <span className="badge b-gray">{t("累计 ")}{ov?.requests ?? 0}</span>
-          </div>
-          <div className="val">{ov?.todayRequests ?? 0}<small> {t("今日")}</small></div>
-          <div className="delta up">
-            {t("活跃 {d} 天 · 日均 {a} 次", { d: ov?.days ?? 0, a: (ov?.avgPerDay ?? 0).toFixed(1) })}
-          </div>
-        </div>
-
-        <div className="card kpi">
-          <div className="top">
-            <div className="label">
-              <span className="ic" style={{ background: "var(--primary-soft)", color: "var(--primary)" }}>
-                <Zap size={15} strokeWidth={2} />
-              </span>
-              {t("Token 消耗")}
-            </div>
-            {ov && ov.peakDate && <span className="badge b-indigo">{t("峰值 {d}", { d: ov.peakDate })}</span>}
-          </div>
-          <div className="val">{(ov?.todayTokens ?? 0).toLocaleString()}<small> {t("今日")}</small></div>
-          <div className="delta up">
-            {t("窗口内合计 {a}K · 输入 {b}K / 输出 {c}K", {
-              a: ((ov?.tokens ?? 0) / 1000).toFixed(1),
-              b: ((ov?.inputTokens ?? 0) / 1000).toFixed(1),
-              c: ((ov?.outputTokens ?? 0) / 1000).toFixed(1),
+      {/* ---- 第一行：主卡 + 两张统计卡 + 快捷操作 ---- */}
+      <div className="dash-row dash-row-1">
+        <div className="dash-hero">
+          <span className="hero-badge">
+            <span className="d" /> {status.data?.running ? t("正在使用") : t("已停止")}
+          </span>
+          <h2 className="hero-title">{t("Muxoo-Bot 账号池网关")}</h2>
+          <p className="hero-sub">
+            {t("账号池 {n} 个 · 在线 {m} 个 · 今日 {r} 次请求", {
+              n: ov?.accountsTotal ?? 0,
+              m: ov?.accountsOnline ?? 0,
+              r: ov?.todayRequests ?? 0,
             })}
+          </p>
+          <div className="hero-progress">
+            <i style={{ width: `${onlineRate}%` }} />
+          </div>
+          <p className="hero-meta">
+            {status.data?.running ? t("网关已运行 {u}", { u: status.data.uptime }) : t("网关未运行，点击右侧按钮启动")}
+          </p>
+          <div className="hero-actions">
+            <button className="hero-btn" onClick={() => void load()}>
+              <RefreshCw size={13} strokeWidth={2.2} /> {t("刷新")}
+            </button>
+            <button className="hero-btn solid" disabled={busy} onClick={() => void toggleGateway()}>
+              <Power size={13} strokeWidth={2.2} /> {status.data?.running ? t("停止网关") : t("启动网关")}
+            </button>
           </div>
         </div>
 
-        <div className="card kpi">
-          <div className="top">
-            <div className="label">
-              <span className="ic" style={{ background: "var(--accent-soft)", color: "var(--accent)" }}>
-                <Coins size={15} strokeWidth={2} />
-              </span>
-              {t("账号积分余额")}
+        <div className="dash-stat stat-blue">
+          <div className="stat-ico">
+            <Users size={16} strokeWidth={2} />
+          </div>
+          <div className="stat-num">{ov?.accountsOnline ?? 0}</div>
+          <div className="stat-label">{t("在线账号")}</div>
+          <div className="stat-sub">{t("共 {n} 个", { n: ov?.accountsTotal ?? 0 })}</div>
+          <div className="stat-bar">
+            <i style={{ width: `${onlineRate}%` }} />
+          </div>
+        </div>
+
+        <div className="dash-stat stat-green">
+          <div className="stat-ico">
+            <Coins size={16} strokeWidth={2} />
+          </div>
+          <div className="stat-num">{(ov?.creditsTotal ?? 0).toLocaleString()}</div>
+          <div className="stat-label">{t("账号积分余额")}</div>
+          <div className="stat-sub">
+            {ov && ov.creditsUnknown > 0 && ov.creditsTotal === 0
+              ? t("{n} 个账号暂无余额来源", { n: ov.creditsUnknown })
+              : t("近 {d} 天消耗 {k}K", { d: ov?.days ?? 0, k: ((ov?.tokens ?? 0) / 1000).toFixed(0) })}
+          </div>
+        </div>
+
+        <div className="card dash-quick">
+          <div className="card-h">
+            <div>
+              <h3>{t("快捷操作")}</h3>
             </div>
           </div>
-          {ov && ov.creditsUnknown > 0 && ov.creditsTotal === 0 ? (
-            <>
-              <div className="val" style={{ color: "var(--text-3)" }}>—</div>
-              <div className="delta down">
-                {t("{n} 个账号暂无余额来源：本应用未接入上游余额接口", { n: ov.creditsUnknown })}
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="val">{ov?.creditsTotal.toLocaleString() ?? 0}</div>
-              <div className="delta up">
-                {t("{a} 个账号中 {b} 个有真实余额", {
-                  a: ov?.accountsTotal ?? 0,
-                  b: (ov?.accountsTotal ?? 0) - (ov?.creditsUnknown ?? 0),
-                })}
-              </div>
-            </>
-          )}
+          <div className="card-b">
+            <div className="quick-grid">
+              <button className="quick-btn" onClick={() => void load()}>
+                <RefreshCw size={15} strokeWidth={1.9} />
+                <span>{t("刷新数据")}</span>
+              </button>
+              <button className="quick-btn" disabled={busy} onClick={() => void toggleGateway()}>
+                <Power size={15} strokeWidth={1.9} />
+                <span>{status.data?.running ? t("停止网关") : t("启动网关")}</span>
+              </button>
+              <button className="quick-btn" onClick={() => { window.location.hash = "#/accounts"; }}>
+                <KeyRound size={15} strokeWidth={1.9} />
+                <span>{t("管理密钥")}</span>
+              </button>
+              <button className="quick-btn" onClick={() => { window.location.hash = "#/logs"; }}>
+                <ScrollText size={15} strokeWidth={1.9} />
+                <span>{t("查看日志")}</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
-      <div className="dash-grid">
-        <div className="card">
+      {/* ---- 第二行：趋势图 + 账号池健康 + 余额明细 ---- */}
+      <div className="dash-row dash-row-2">
+        <div className="card dash-chart">
           <div className="card-h">
             <div>
-              <h3>{t("调用趋势")}</h3>
-              <div className="sub">{t("近 {d} 天真实请求量与 Token 消耗（无数据的日期按 0 显示）", { d: days })}</div>
+              <h3>{t("近 {d} 天请求活动", { d: days })}</h3>
+              <div className="sub">{t("真实请求量与 Token 消耗（无数据的日期按 0 显示）")}</div>
             </div>
-            <div className="legend">
-              <span><i style={{ background: "var(--primary)" }} />{t("请求量")}</span>
-              <span><i style={{ background: "var(--accent)" }} />Token</span>
+            <div className="seg">
+              {RANGES.map((r) => (
+                <button key={r.days} className={days === r.days ? "on" : ""} onClick={() => setDays(r.days)}>
+                  {t(r.label)}
+                </button>
+              ))}
             </div>
           </div>
           <div className="card-b">
@@ -214,10 +189,10 @@ export default function Dashboard() {
             ) : !hasTraffic ? (
               <EmptyBlock
                 title={t("暂无请求记录")}
-                desc={t("网关尚未处理过请求。启动网关后用任意客户端（或在「聊天测试」页）发一次请求，这里会出现真实曲线。")}
+                desc={t("网关尚未处理过请求。启动网关后用任意客户端发一次请求，这里会出现真实曲线。")}
               />
             ) : (
-              <TrendChart points={daily} />
+              <BarChart points={daily} />
             )}
             <div className="axis-lab">
               {daily.map((p) => (
@@ -227,43 +202,60 @@ export default function Dashboard() {
           </div>
         </div>
 
-        <div className="card">
-          <div className="card-h">
-            <div>
-              <h3>{t("账号池状态")}</h3>
-              <div className="sub">{t("{n} 个账号 · 来源为凭证目录下的凭证文件", { n: status.data?.total ?? 0 })}</div>
-            </div>
+        <div className="dash-stat stat-green tall">
+          <div className="stat-ico">
+            <Activity size={16} strokeWidth={2} />
           </div>
-          <div className="card-b" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <div className="stat-label big">{t("账号池状态健康")}</div>
+          <div className="health-list">
             {poolStats.map((s) => (
-              <div className="stat-row" key={s.name}>
-                <span className="ic" style={{ background: s.bg, color: s.cls }}>
-                  <span className="d" style={{ width: 10, height: 10, borderRadius: 3, background: "currentColor" }} />
+              <div className="health-row" key={s.name}>
+                <span className="d" style={{ background: s.cls }} />
+                <span className="n">{t(s.name)}</span>
+                <span className="v" style={{ color: s.cls }}>
+                  {s.num}
                 </span>
-                <div>
-                  <div className="name">{t(s.name)}</div>
-                  <div className="desc">{t(s.desc)}</div>
-                </div>
-                <div className="num" style={{ color: s.cls }}>{s.num}</div>
               </div>
             ))}
-            {(status.data?.poolExpired ?? 0) > 0 && (
-              <div style={{ marginTop: 12, padding: "11px 13px", borderRadius: 11, background: "var(--amber-soft)", fontSize: 12, color: "var(--amber)", lineHeight: 1.5 }}>
-                {t("{n} 个账号 access token 已过期，请刷新凭证或重新授权", { n: status.data?.poolExpired ?? 0 })}
-              </div>
-            )}
+          </div>
+          {(status.data?.poolExpired ?? 0) > 0 && (
+            <div className="stat-warn">
+              {t("{n} 个账号令牌已过期，请重新授权", { n: status.data?.poolExpired ?? 0 })}
+            </div>
+          )}
+        </div>
+
+        <div className="dash-stat stat-purple tall">
+          <div className="stat-ico">
+            <Zap size={16} strokeWidth={2} />
+          </div>
+          <div className="stat-label big">{t("账户余额")}</div>
+          <div className="balance-line">
+            <span>{t("积分")}</span>
+            <b>{(ov?.creditsTotal ?? 0).toLocaleString()}</b>
+          </div>
+          <div className="balance-line">
+            <span>{t("今日 Token")}</span>
+            <b>{(ov?.todayTokens ?? 0).toLocaleString()}</b>
+          </div>
+          <div className="balance-line">
+            <span>{t("平均延迟")}</span>
+            <b>{status.data ? `${(status.data.avgLatency ?? 0).toFixed(0)} ms` : "—"}</b>
           </div>
         </div>
       </div>
 
-      <div className="dash-grid" style={{ gridTemplateColumns: "1.35fr 1fr" }}>
+      {/* ---- 第三行：最近活动 + 运行时指标 ---- */}
+      <div className="dash-row dash-row-3">
         <div className="card">
           <div className="card-h">
             <div>
-              <h3>{t("最近任务")}</h3>
+              <h3>{t("最近活动")}</h3>
               <div className="sub">{t("任务流水（跟随 task:completed 事件实时刷新）")}</div>
             </div>
-            <a className="btn btn-soft sm" href="#/logs">{t("查看全部")}</a>
+            <a className="btn btn-soft sm" href="#/logs">
+              {t("查看全部")}
+            </a>
           </div>
           <div className="card-b">
             {tasks.error ? (
@@ -330,59 +322,35 @@ function TaskRow({ log, index }: { log: TaskLog; index: number }) {
       <span className="tl-dot" style={{ background: color }} />
       <div>
         <div className="t">
-          {t(label)} · {log.uid} <span className={`badge ${log.status === "success" ? "b-green" : log.status === "failed" ? "b-red" : "b-amber"}`} style={{ marginLeft: 6 }}><span className="d" />{t(state)}</span>
+          {t(label)} · {log.uid}{" "}
+          <span className={`badge ${log.status === "success" ? "b-green" : log.status === "failed" ? "b-red" : "b-amber"}`} style={{ marginLeft: 6 }}>
+            <span className="d" />
+            {t(state)}
+          </span>
         </div>
         <div className="m">{log.message}</div>
-        <time>{log.time} · {log.trigger === "manual" ? t("手动") : t("排程")} · {log.duration.toFixed(0)}ms</time>
+        <time>
+          {log.time} · {log.trigger === "manual" ? t("手动") : t("排程")} · {log.duration.toFixed(0)}ms
+        </time>
       </div>
     </div>
   );
 }
 
-/** 双序列折线图：数据全部来自后端聚合，无数据则不绘制 */
-function TrendChart({ points }: { points: { date: string; requests: number; tokens: number }[] }) {
-  const W = 640;
-  const H = 200;
-  const pad = 18;
+/** 柱状图：请求量为主、Token 为辅，数据全部来自后端聚合 */
+function BarChart({ points }: { points: { date: string; requests: number; tokens: number }[] }) {
   const maxReq = Math.max(1, ...points.map((p) => p.requests));
   const maxTok = Math.max(1, ...points.map((p) => p.tokens));
-
-  const xy = (i: number, v: number, max: number) => {
-    const x = points.length <= 1 ? W / 2 : pad + (i * (W - pad * 2)) / (points.length - 1);
-    const y = H - pad - (v / max) * (H - pad * 2);
-    return [x, y] as const;
-  };
-
-  const line = (key: "requests" | "tokens", max: number) =>
-    points.map((p, i) => xy(i, p[key], max)).map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
-
-  const reqLine = line("requests", maxReq);
-  const tokLine = line("tokens", maxTok);
-
   return (
-    <svg width="100%" height="200" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" style={{ display: "block" }}>
-      <defs>
-        <linearGradient id="gReq" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#6366F1" stopOpacity=".26" />
-          <stop offset="1" stopColor="#6366F1" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <g stroke="var(--outline)" strokeDasharray="3 5">
-        {[0.25, 0.5, 0.75, 1].map((r) => (
-          <line key={r} x1="0" y1={pad + (H - pad * 2) * (1 - r)} x2={W} y2={pad + (H - pad * 2) * (1 - r)} />
-        ))}
-      </g>
-      {points.length > 1 && (
-        <>
-          <polygon points={`${reqLine} ${xy(points.length - 1, 0, maxReq)[0]},${H - pad} ${xy(0, 0, maxReq)[0]},${H - pad}`} fill="url(#gReq)" />
-          <polyline points={reqLine} fill="none" stroke="#6366F1" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-          <polyline points={tokLine} fill="none" stroke="#FF6B4A" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="0" />
-        </>
-      )}
-      {points.map((p, i) => {
-        const [x, y] = xy(i, p.requests, maxReq);
-        return <circle key={p.date} cx={x} cy={y} r="3" fill="#6366F1" />;
-      })}
-    </svg>
+    <div className="bar-chart">
+      {points.map((p) => (
+        <div className="bar-col" key={p.date}>
+          <div className="bar-pair">
+            <i className="bar-req" style={{ height: `${(p.requests / maxReq) * 100}%` }} title={`${p.requests}`} />
+            <i className="bar-tok" style={{ height: `${(p.tokens / maxTok) * 100}%` }} title={`${p.tokens}`} />
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }

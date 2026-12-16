@@ -22,7 +22,7 @@ func toolDefs() []toolDef {
 	return []toolDef{
 		{
 			Name: "buddybot_quota",
-			Description: "查询本机 BuddyBot 账号池状态：各账号在线/冷却/过期状态、积分余额、72h 内到期积分、token 有效期。" +
+			Description: "查询本机 Muxoo-Bot 账号池状态：各账号在线/冷却/过期状态、积分余额、72h 内到期积分、token 有效期。" +
 				"在长任务开始前或中途自查剩余资源时使用。",
 			InputSchema: map[string]any{
 				"type":       "object",
@@ -31,7 +31,7 @@ func toolDefs() []toolDef {
 		},
 		{
 			Name: "buddybot_estimate_cost",
-			Description: "按 BuddyBot 的模型单价表（元/百万 token）估算一次调用的费用。" +
+			Description: "按 Muxoo-Bot 的模型单价表（元/百万 token）估算一次调用的费用。" +
 				"模型不在单价表时返回「未定价」。用于评估方案成本或向用户汇报花费。",
 			InputSchema: map[string]any{
 				"type": "object",
@@ -175,7 +175,7 @@ func quotaText(svc *core.Service) string {
 		}
 		b.WriteString("\n")
 	} else {
-		b.WriteString("积分余额均未知（可在 BuddyBot 账号管理页刷新）\n")
+		b.WriteString("积分余额均未知（可在 Muxoo-Bot 账号管理页刷新）\n")
 	}
 
 	b.WriteString("\n账号明细：\n")

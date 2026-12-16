@@ -122,7 +122,7 @@ func setAutoStartLinux(on bool) error {
 	}
 	content := fmt.Sprintf(`[Desktop Entry]
 Type=Application
-Name=BuddyBot
+Name=Muxoo-Bot
 Exec=%q
 X-GNOME-Autostart-enabled=true
 `, exe)
