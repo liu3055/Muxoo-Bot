@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { QRCodeSVG } from "qrcode.react";
 import {
   Ban, Check, ChevronLeft, ChevronRight, CircleCheck, Coins, Copy, Download, ExternalLink, FolderOpen, Globe, Hourglass, Loader2, MonitorSmartphone, Play,
-  RefreshCw, Search, Trash2, TriangleAlert, Upload, X,
+  RefreshCw, Search, Trash2, TriangleAlert, Upload, Users, X,
 } from "lucide-react";
 import { accountsApi, clientSwitchApi } from "../services/api";
 import { broadcastRefresh, errText, useAsync } from "../hooks/useAsync";
@@ -1034,6 +1034,24 @@ export default function Accounts() {
       </div>
 
       <div className="card" style={{ overflowX: "auto" }}>
+        <div className="pk-card-h">
+          <div className="pk-card-ht">
+            <span className="pk-card-ico"><Users size={16} strokeWidth={1.9} /></span>
+            <div className="pk-card-htx">
+              <h3>{t("账号列表")}</h3>
+              <p className="pk-card-sub">
+                {t("共 {n} 个账号 · 在线 {m} 个 · 已勾选 {s} 个", {
+                  n: total,
+                  m: list.data?.onlineCount ?? 0,
+                  s: selected.size,
+                })}
+              </p>
+            </div>
+          </div>
+          <div className="pk-card-act">
+            <span className="muted" style={{ fontSize: 12 }}>{t("来源：{dir}", { dir: list.data?.authDir ?? "—" })}</span>
+          </div>
+        </div>
         <table className="tbl tbl-nowrap">
           <thead>
             <tr>

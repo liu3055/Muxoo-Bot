@@ -12,6 +12,7 @@ import { broadcastRefresh, errText, useAsync } from "../hooks/useAsync";
 import { ACCENTS, useAccent, useTheme } from "../hooks/useTheme";
 import { getCloseBehavior, setCloseBehavior, type CloseBehavior } from "../hooks/useCloseBehavior";
 import { setLang, t, useLang, useT } from "../i18n";
+import { PageNote } from "../components/layout/PageKit";
 import type {
   AccountBackup, AwakeStatus, AutoStartStatus, BackupItem, DataMigrationDiag, GatewayConfig, InjectConfig, InjectStatus,
   ModelPrice, SchedulerStatus, SystemInfo, UpdateInfo,
@@ -139,12 +140,9 @@ export default function Settings() {
   if (bundle.error && !bundle.data) {
     return (
       <section className="page">
-        <div className="page-head">
-          <div>
-            <h1>{t("系统设置")}</h1>
-            <p>{t("网关 / 安全 / 定时任务 / 账号池 / 备份")}</p>
-          </div>
-        </div>
+        <PageNote>
+      <p>{t("网关 / 安全 / 定时任务 / 账号池 / 备份")}</p>
+      </PageNote>
         <ErrorBlock message={bundle.error} onRetry={() => void bundle.reload()} />
       </section>
     );
@@ -152,18 +150,17 @@ export default function Settings() {
 
   return (
     <section className="page">
-      <div className="page-head">
-        <div>
-          <h1>{t("系统设置")}</h1>
-          <p>{t("网关 / 安全 / 定时任务 / 账号池 / 备份 · 保存后落盘，网关运行中自动热重启")}</p>
-        </div>
-        {dirty && (
+      <PageNote>
+        <p>{t("网关 / 安全 / 定时任务 / 账号池 / 备份 · 保存后落盘，网关运行中自动热重启")}</p>
+      </PageNote>
+      {dirty && (
+        <div className="pk-headrow">
           <span className="badge b-amber">
             <span className="d" />
             {t("有未保存的修改")}
           </span>
-        )}
-      </div>
+        </div>
+      )}
 
       <div className="set-grid">
         <nav className="set-nav">

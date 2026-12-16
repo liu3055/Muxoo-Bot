@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   BadgeCheck, Brain, ChevronDown, ChevronUp, History, ListChecks, Loader2, Plug, Plus,
-  RotateCcw, Save, Search, ShieldAlert, ShieldCheck, Terminal, Undo2, X,
+  RotateCcw, Save, Search, ShieldCheck, Terminal, Undo2, X,
 } from "lucide-react";
 import { pluginsApi } from "../services/api";
 import { errText, useAsync } from "../hooks/useAsync";
 import { confirmDialog, toast } from "../components/common/Feedback";
 import { ErrorBlock } from "../components/common/StateBlock";
+import { CardGrid, Field, Notice, PageNote, PageShell, SectionCard } from "../components/layout/PageKit";
 import { useT, t as tr } from "../i18n";
 import type {
   PluginBackup, PluginSettings, PluginSlashCommand, PluginStatus, PluginTargetStatus,
@@ -208,33 +209,46 @@ export default function Plugins() {
   const backupList = backups.data ?? [];
 
   return (
-    <div className="page">
-      <header className="page-head">
-        <div>
-          <h1>{t("插件中心")}</h1>
-          <p>{t("把 BuddyBot 的能力以插件形式交给编程智能体使用：不接管、不驱动 agent，只提供数据与方法。")}</p>
-          <p className="hint">{t("覆盖客户端配置文件的写入都会先备份（可在本页底部回滚）；卸载只移除本插件写入的内容。")}</p>
-          <p className="hint">{t("注意：MCP 工具返回的本机内容会进入智能体上下文，并随请求上行到模型服务商。")}</p>
-        </div>
-      </header>
+    <PageShell>
+      <PageNote>
+        <p>{t("把 Muxoo-Bot 的能力以插件形式交给编程智能体使用：不接管、不驱动 agent，只提供数据与方法。")}</p>
+        <p>{t("覆盖客户端配置文件的写入都会先备份（可在本页底部回滚）；卸载只移除本插件写入的内容。")}</p>
+        <p>{t("注意：MCP 工具返回的本机内容会进入智能体上下文，并随请求上行到模型服务商。")}</p>
+      </PageNote>
 
-      <section className="card plug-config">
-        <div>
-          <h3>{t("插件配置")}</h3>
-          <p className="hint">{t("规则文本决定「规则一源多写」同步什么；放行白名单决定哪些命令免确认执行。")}</p>
-        </div>
+      <SectionCard
+        icon={<Plug size={16} strokeWidth={1.9} />}
+        title={t("插件配置")}
+        sub={t("规则文本决定「规则一源多写」同步什么；放行白名单决定哪些命令免确认执行。")}
+        actions={
+          <>
+            <span className="hint">{dirty ? t("有未保存的修改") : t("配置已是最新")}</span>
+            <button className="btn btn-primary" type="button" onClick={saveSettings} disabled={!dirty || saving}>
+              {saving ? <Loader2 size={14} className="spin" /> : <Save size={14} />}
+              {t("保存配置")}
+            </button>
+          </>
+        }
+      >
         {settings.error ? (
-          <p className="hint">
+          <Notice kind="err">
             {t("插件配置读取失败")}：{errText(settings.error)}
-          </p>
+          </Notice>
         ) : (
           <>
-            <label className="plug-field">
-              <span>{t("规则文本（写进 CLAUDE.md / AGENTS.md / .cursor/rules 的托管块）")}</span>
-              <textarea rows={6} spellCheck={false} value={rulesText} onChange={(e) => setRulesText(e.target.value)} />
-            </label>
-            <div className="plug-field">
-              <span>{t("安全命令放行白名单（前缀匹配；命中且不含组合符号才放行）")}</span>
+            <Field label={t("规则文本（写进 CLAUDE.md / AGENTS.md / .cursor/rules 的托管块）")}>
+              <textarea
+                className="pk-mono"
+                rows={6}
+                spellCheck={false}
+                value={rulesText}
+                onChange={(e) => setRulesText(e.target.value)}
+              />
+            </Field>
+            <Field
+              label={t("安全命令放行白名单（前缀匹配；命中且不含组合符号才放行）")}
+              hint={t("留空表示任何命令都按客户端默认流程询问。")}
+            >
               <div className="plug-chips">
                 {allow.length === 0 && <span className="hint">{t("（空：任何命令都按客户端默认流程询问）")}</span>}
                 {allow.map((a) => (
@@ -271,34 +285,25 @@ export default function Plugins() {
                   {t("恢复默认")}
                 </button>
               </div>
-            </div>
-            <p className="plug-warn">
-              <ShieldAlert size={14} style={{ flex: "none", marginTop: 2 }} />
-              <span>
-                {t("放行 = 跳过确认。默认只放行只读检视与不执行项目代码的构建命令；加入 go run / npm test / make 等会执行项目代码，请自行权衡。")}
-              </span>
-            </p>
-            <div className="plug-foot">
-              <span className="hint">{dirty ? t("有未保存的修改") : t("配置已是最新")}</span>
-              <button className="btn btn-primary" type="button" onClick={saveSettings} disabled={!dirty || saving}>
-                {saving ? <Loader2 size={14} className="spin" /> : <Save size={14} />}
-                {t("保存配置")}
-              </button>
-            </div>
+            </Field>
+
+            <Notice kind="warn">
+              {t("放行 = 跳过确认。默认只放行只读检视与不执行项目代码的构建命令；加入 go run / npm test / make 等会执行项目代码，请自行权衡。")}
+            </Notice>
           </>
         )}
-      </section>
+      </SectionCard>
 
       {statuses.error ? (
         <ErrorBlock message={errText(statuses.error)} onRetry={statuses.reload} />
       ) : statuses.loading && !statuses.data ? (
-        <div className="plug-grid">
+        <CardGrid min={320}>
           {[0, 1, 2, 3].map((i) => (
             <section className="card plug-card" key={i} aria-hidden />
           ))}
-        </div>
+        </CardGrid>
       ) : (
-        <div className="plug-grid">
+        <CardGrid min={320}>
           {(statuses.data ?? []).map((p) => (
             <section className="card plug-card" key={p.id}>
               <div className="plug-head">
@@ -348,30 +353,28 @@ export default function Plugins() {
               </div>
             </section>
           ))}
-        </div>
+        </CardGrid>
       )}
 
       {slashOpen && (
-        <section className="card plug-slash">
-          <div className="plug-foot">
-            <div>
-              <h3>{t("提效指令安装")}</h3>
-              <p className="hint">
-                {tr("已安装 {n} / {all} 条；安装后可在会话里用 /buddybot-编号-分类 调用。", {
-                  n: slashInstalled,
-                  all: (slash.data ?? []).length,
-                })}
-              </p>
-            </div>
+        <SectionCard
+          icon={<Terminal size={16} strokeWidth={1.9} />}
+          title={t("提效指令安装")}
+          sub={tr("已安装 {n} / {all} 条；安装后可在会话里用 /buddybot-编号-分类 调用。", {
+            n: slashInstalled,
+            all: (slash.data ?? []).length,
+          })}
+          actions={
             <div className="plug-add" style={{ flex: "none" }}>
               <Search size={14} className="hint" />
               <input value={query} placeholder={t("筛选指令")} onChange={(e) => setQuery(e.target.value)} />
             </div>
-          </div>
+          }
+        >
           {slash.error ? (
-            <p className="hint">
+            <Notice kind="err">
               {t("指令清单读取失败")}：{errText(slash.error)}
-            </p>
+            </Notice>
           ) : (
             <div className="plug-slash-list">
               {slashList.length === 0 && (
@@ -395,15 +398,15 @@ export default function Plugins() {
               ))}
             </div>
           )}
-        </section>
+        </SectionCard>
       )}
 
       {backupList.length > 0 && (
-        <section className="card plug-slash">
-          <div>
-            <h3>{t("写入备份与回滚")}</h3>
-            <p className="hint">{t("每次写入前的原始文件副本；回滚会用备份覆盖当前文件。")}</p>
-          </div>
+        <SectionCard
+          icon={<History size={16} strokeWidth={1.9} />}
+          title={t("写入备份与回滚")}
+          sub={t("每次写入前的原始文件副本；回滚会用备份覆盖当前文件。")}
+        >
           {backupList.map((b) => (
             <div className="plug-backup-row" key={b.target + b.id}>
               <History size={14} className="hint" />
@@ -424,8 +427,8 @@ export default function Plugins() {
               </button>
             </div>
           ))}
-        </section>
+        </SectionCard>
       )}
-    </div>
+    </PageShell>
   );
 }

@@ -7,6 +7,7 @@ import { toast } from "../components/common/Feedback";
 import { EmptyBlock, ErrorBlock, LoadingBlock } from "../components/common/StateBlock";
 import type { Dashboard, OfficialUsageReport, SessionDrilldown, RequestLogCost } from "../types";
 import { useT } from "../i18n";
+import { PageNote } from "../components/layout/PageKit";
 
 const HEAT_L = ["#ECEFF4", "#DFE8F4", "#C7DAEF", "#ABC9E5", "#8CB2D8", "#6D97C6", "#4F79A9", "#35597F"];
 const HEAT_D = ["#262B36", "#2C3847", "#33455A", "#3B536E", "#446182", "#4F7096", "#5F82AC", "#7BA0C9"];
@@ -135,16 +136,14 @@ export default function Tokens() {
 
   return (
     <section className="page" key={renderKey}>
-      <div className="page-head">
-        <div>
-          <h1>{t("Token 消耗")}</h1>
-          <p>
+      <PageNote>
+      <p>
             {t("全部为网关记录的真实 usage 聚合 · 输入 / 输出 / 缓存按请求拆分裂算")}
             <br />
             {t("金额按「设置 → 模型单价」换算")}
           </p>
-        </div>
-        <div className="head-actions">
+      </PageNote>
+      <div className="pk-headrow"><div className="head-actions">
           <div className="seg">
             {RANGES.map((r) => (
               <button key={r.days} className={days === r.days ? "on" : ""} onClick={() => setDays(r.days)}>
@@ -164,8 +163,7 @@ export default function Tokens() {
           >
             <Landmark size={13} strokeWidth={2} /> {officialLoading ? t("对账中…") : t("官方用量对账")}
           </button>
-        </div>
-      </div>
+        </div></div>
 
       {official && (
         <div className="card" style={{ marginBottom: 14 }}>

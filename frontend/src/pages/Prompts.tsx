@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import rawPrompts from "../data/prompts.json";
 import { toast } from "../components/common/Feedback";
 import { useT } from "../i18n";
+import { PageNote } from "../components/layout/PageKit";
 
 interface PromptItem {
   id: number;
@@ -114,12 +115,10 @@ export default function Prompts() {
 
   return (
     <section className="page">
-      <div className="page-head">
-        <div>
-          <h1>{t("提效指令库")}</h1>
-          <p>{t("100 条职场提效 Prompt · 按场景分类，点击卡片查看完整指令并一键复制给 AI")}</p>
-        </div>
-        <div className="head-actions">
+      <PageNote>
+      <p>{t("100 条职场提效 Prompt · 按场景分类，点击卡片查看完整指令并一键复制给 AI")}</p>
+      </PageNote>
+      <div className="pk-headrow"><div className="head-actions">
           <div className="search-box" style={{ width: 300, flex: "none", maxWidth: "none" }}>
             <Search size={13} strokeWidth={2.2} />
             <input
@@ -129,8 +128,7 @@ export default function Prompts() {
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
-        </div>
-      </div>
+        </div></div>
 
       {/* 分类 Tab */}
       <div className="flex" style={{ gap: 10, alignItems: "center", marginBottom: 14 }}>

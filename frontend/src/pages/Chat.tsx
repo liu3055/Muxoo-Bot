@@ -8,6 +8,7 @@ import { EVENT, onEvent } from "../services/events";
 import { confirmDialog, toast } from "../components/common/Feedback";
 import type { ChatMessage, ModelInfo } from "../types";
 import { useT } from "../i18n";
+import { PageNote } from "../components/layout/PageKit";
 
 interface Msg {
   role: "user" | "assistant";
@@ -194,14 +195,12 @@ export default function Chat() {
 
   return (
     <section className="page">
-      <div className="page-head">
-        <div>
-          <h1>{t("聊天测试")}</h1>
-          <p>
+      <PageNote>
+      <p>
             {t("请求真实发往本机网关 {url} · 走完整鉴权 / 配额 / 账号路由 / 记账链路", { url: "/v1/chat/completions" })}
           </p>
-        </div>
-        <div className="head-actions">
+      </PageNote>
+      <div className="pk-headrow"><div className="head-actions">
           {usage && (
             <span className="badge b-indigo">
               {t("{tokens} tok · 首字节 {first}ms · 总 {total}ms", {
@@ -228,8 +227,7 @@ export default function Chat() {
           >
             <Trash2 size={13} strokeWidth={2} /> {t("清空会话")}
           </button>
-        </div>
-      </div>
+        </div></div>
 
       {!IS_WAILS && (
         <div className="env-banner">
