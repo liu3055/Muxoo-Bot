@@ -10,7 +10,7 @@ import { confirmDialog, toast } from "../components/common/Feedback";
 import { EmptyBlock, ErrorBlock } from "../components/common/StateBlock";
 import { createPortal } from "react-dom";
 import { useT, t } from "../i18n";
-import { PageNote } from "../components/layout/PageKit";
+import { PageHeader } from "../components/layout/PageKit";
 import type { InstalledSkill, SkillHubBrowseResult, SkillHubSkill, SkillTargetInfo, SkillUpdateItem, SkillUpdatesResult } from "../types";
 
 /** 排序 Tab（tab 值与后端 BrowseSkillHub / 榜单 section 对应；installed/updates 为本地管理页） */
@@ -358,10 +358,10 @@ export default function Skills() {
 
   return (
     <section className="page">
-      <PageNote>
-      <p>{t("SkillHub 技能库 · 浏览、搜索并一键安装到本机 AI 编程客户端")}</p>
-      </PageNote>
-      <div className="pk-headrow"><div className="head-actions">
+      <PageHeader
+        note={<p>{t("SkillHub 技能库 · 浏览、搜索并一键安装到本机 AI 编程客户端")}</p>}
+        actions={
+          <>
           {!LOCAL_TABS.has(tab) && (
             <>
               <div className="search-box">
@@ -377,7 +377,9 @@ export default function Skills() {
               <button className="btn btn-soft" onClick={submitSearch}>{t("搜索")}</button>
             </>
           )}
-        </div></div>
+          </>
+        }
+      />
 
       {/* CLI 状态卡片 */}
       <div className="card" style={{ marginBottom: 14 }}>

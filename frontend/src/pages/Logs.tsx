@@ -11,7 +11,7 @@ import { EmptyRow, ErrorBlock, SkeletonRows } from "../components/common/StateBl
 import { CREDIT_TASK_TYPES as TASK_TYPES, CREDIT_TYPE_LABEL as TASK_TYPE_LABEL, CreditObserved, CreditOriginNote, CreditSummaryCards, CreditTypeChips } from "../components/common/creditDetail";
 import type { AuditLogPage, CreditDetail, CreditLogPage, LogQuery, RequestLog, RequestLogPage, TaskLogPage } from "../types";
 import { useT } from "../i18n";
-import { PageNote } from "../components/layout/PageKit";
+import { PageHeader } from "../components/layout/PageKit";
 
 const STATUS_OPTIONS = [
   { label: "全部状态", value: 0 },
@@ -162,8 +162,9 @@ export default function Logs() {
 
   return (
     <section className="page">
-      <PageNote>
-      <p>
+      <PageHeader
+        note={
+          <p>
             {t("请求 {req} 条 · 任务 {task} 条 · 积分流水 {credit} 条 · 审计 {audit} 条 · 实时跟随网关与任务事件", {
               req: reqs.data?.total ?? 0,
               task: tasks.data?.total ?? 0,
@@ -171,24 +172,24 @@ export default function Logs() {
               audit: audits.data?.total ?? 0,
             })}
           </p>
-      </PageNote>
-      <div className="pk-headrow"><div className="head-actions">
-          <button className="btn btn-ghost" onClick={() => void load()}>
-            <RefreshCw size={13} strokeWidth={2} /> {t("刷新")}
-          </button>
-          {(tab === "req" || tab === "task") && (
-            <>
-              <button className="btn btn-ghost" disabled={exporting} onClick={() => void doExport("json")}>{t("导出 JSON")}</button>
-              <button className="btn btn-soft" disabled={exporting} onClick={() => void doExport("csv")}>
-                {exporting ? <Loader2 size={13} className="spin" /> : <Download size={13} strokeWidth={2} />} {t("导出 CSV")}
-              </button>
-            </>
-          )}
-        </div></div>
-
-      {active.error && <ErrorBlock message={active.error} onRetry={() => void load()} />}
-
-      <div className="toolbar">
+        }
+        actions={
+          <>
+            <button className="btn btn-ghost" onClick={() => void load()}>
+              <RefreshCw size={13} strokeWidth={2} /> {t("刷新")}
+            </button>
+            {(tab === "req" || tab === "task") && (
+              <>
+                <button className="btn btn-ghost" disabled={exporting} onClick={() => void doExport("json")}>{t("导出 JSON")}</button>
+                <button className="btn btn-soft" disabled={exporting} onClick={() => void doExport("csv")}>
+                  {exporting ? <Loader2 size={13} className="spin" /> : <Download size={13} strokeWidth={2} />} {t("导出 CSV")}
+                </button>
+              </>
+            )}
+          </>
+        }
+        filters={
+          <>
         <div className="seg">
           <button className={tab === "req" ? "on" : ""} onClick={() => setTab("req")}>{t("请求日志")}</button>
           <button className={tab === "task" ? "on" : ""} onClick={() => setTab("task")}>{t("任务日志")}</button>
@@ -266,7 +267,11 @@ export default function Logs() {
             </button>
           </>
         )}
-      </div>
+          </>
+        }
+      />
+
+      {active.error && <ErrorBlock message={active.error} onRetry={() => void load()} />}
 
       <div className="card" style={{ overflow: "hidden" }}>
         {tab === "req" ? (

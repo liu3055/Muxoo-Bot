@@ -8,7 +8,7 @@ import { broadcastRefresh, errText, useAsync } from "../hooks/useAsync";
 import { confirmDialog, toast } from "../components/common/Feedback";
 import { EmptyRow, ErrorBlock, SkeletonRows, EmptyBlock } from "../components/common/StateBlock";
 import { useT } from "../i18n";
-import { PageNote } from "../components/layout/PageKit";
+import { PageHeader } from "../components/layout/PageKit";
 import type { CreateKeyParams, GatewayStatus, KeyUsage, KeyView, ModelInfo } from "../types";
 
 interface FormState {
@@ -176,13 +176,15 @@ export default function Keys() {
 
   return (
     <section className="page">
-      <PageNote>
-      <p>{t("{n} 个密钥 · 网关照此真实鉴权：配额、模型白名单、IP 白名单即时生效", { n: rows.length })}</p>
-      </PageNote>
-      <div className="pk-headrow"><div className="head-actions">
-          <button className="btn btn-ghost" onClick={() => void load()}>{t("刷新")}</button>
-          <button className="btn btn-primary" onClick={() => setForm({ ...EMPTY, models: ["glm-5.2"] })}>{t("＋ 创建密钥")}</button>
-        </div></div>
+      <PageHeader
+        note={<p>{t("{n} 个密钥 · 网关照此真实鉴权：配额、模型白名单、IP 白名单即时生效", { n: rows.length })}</p>}
+        actions={
+          <>
+            <button className="btn btn-ghost" onClick={() => void load()}>{t("刷新")}</button>
+            <button className="btn btn-primary" onClick={() => setForm({ ...EMPTY, models: ["glm-5.2"] })}>{t("＋ 创建密钥")}</button>
+          </>
+        }
+      />
 
       {/* 接入信息：让任意支持 OpenAI 兼容接口的客户端 / agent 快速接入（卡头可折叠） */}
       <div className="card" style={{ marginBottom: 14 }}>

@@ -14,6 +14,7 @@ import CreditDetailDialog from "../components/common/CreditDetailDialog";
 import SessionPickerDialog from "../components/common/SessionPickerDialog";
 import type { Account, AccountListResult, AccountQuery, AccountStatus, ClientSession, ClientSessionBrief, TaskRun, TaskRunDetail, TaskType } from "../types";
 import { useT, t } from "../i18n";
+import { PageHeader } from "../components/layout/PageKit";
 
 // 后端 status 字段是自由字符串，这里按已知取值映射，未知取值兜底为 unknown
 const STATUS_BADGE: Record<string, { cls: string; text: string }> = {
@@ -816,34 +817,78 @@ export default function Accounts() {
 
   return (
     <section className="page">
-      <div className="page-head">
-        <div>
-          <h1>{t("账号管理")}</h1>
+      <PageHeader
+        icon={null}
+        note={
           <p className="head-note">
             <FolderOpen size={13} strokeWidth={2} />
             {t("来源：凭证目录")} <span className="mono">{list.data?.authDir ?? "—"}</span>
             {t(" · 共 {n} 个（在线 {m} 个）", { n: total, m: list.data?.onlineCount ?? 0 })}
           </p>
-        </div>
-        <div className="head-actions">
-          <button className="btn btn-ghost" onClick={openAuthDir}>
-            <FolderOpen size={13} strokeWidth={2} /> {t("凭证目录")}
-          </button>
-          <button className="btn btn-ghost" disabled={importing} onClick={importFile}>
-            {importing ? <Loader2 size={13} className="spin" /> : <Upload size={13} strokeWidth={2} />} {t("导入凭证")}
-          </button>
-          <button className="btn btn-ghost" onClick={exportCredentials}>
-            <Download size={13} strokeWidth={2} /> {t("导出凭证")}
-          </button>
-          <button
-            className="btn btn-primary"
-            onClick={() => {
-              setPickedGlobal(false);
-              setOauth({ region: "cn", phase: "pick", elapsed: 0 });
-            }}
-          >＋ {t("接入账号")}</button>
-        </div>
-      </div>
+        }
+        actions={
+          <>
+            <button className="btn btn-ghost" onClick={openAuthDir}>
+              <FolderOpen size={13} strokeWidth={2} /> {t("凭证目录")}
+            </button>
+            <button className="btn btn-ghost" disabled={importing} onClick={importFile}>
+              {importing ? <Loader2 size={13} className="spin" /> : <Upload size={13} strokeWidth={2} />} {t("导入凭证")}
+            </button>
+            <button className="btn btn-ghost" onClick={exportCredentials}>
+              <Download size={13} strokeWidth={2} /> {t("导出凭证")}
+            </button>
+            <button
+              className="btn btn-primary"
+              onClick={() => {
+                setPickedGlobal(false);
+                setOauth({ region: "cn", phase: "pick", elapsed: 0 });
+              }}
+            >＋ {t("接入账号")}</button>
+          </>
+        }
+        filters={
+          <>
+            <div className="search-box">
+              <Search size={13} strokeWidth={2.2} />
+              <input
+                className="search-input"
+                placeholder={t("搜索 UID / 昵称 / 凭证文件")}
+                value={keyword}
+                onChange={(e) => {
+                  setKeyword(e.target.value);
+                  setPage(1);
+                }}
+              />
+            </div>
+            <div className="seg">
+              {FILTERS.map((f) => (
+                <button
+                  key={f.key || "all"}
+                  className={status === f.key ? "on" : ""}
+                  onClick={() => {
+                    setStatus(f.key);
+                    setPage(1);
+                  }}
+                >
+                  {t(f.label)}
+                </button>
+              ))}
+            </div>
+            <button
+              className={`btn btn-ghost sm${expirySort ? " active" : ""}`}
+              data-tip={t("按积分到期时间排序：最早到期的账号排最前")}
+              onClick={() => {
+                setExpirySort((v) => !v);
+                setPage(1);
+              }}
+            >
+              <Hourglass size={12} strokeWidth={2} /> {t("到期优先")}
+            </button>
+            <div className="spacer" />
+            <span className="muted" style={{ fontSize: 12 }}>{t("共 {n} 条", { n: total })}</span>
+          </>
+        }
+      />
 
       {/* 客户端登录自动发现：官方客户端已登录但账号池没有该账号时提示（uid 来自官方登录位明文字段） */}
       {clientSess?.detected && !clientSess.inPool && (
@@ -991,47 +1036,6 @@ export default function Accounts() {
           </div>
         </div>
       )}
-
-      <div className="toolbar">
-        <div className="search-box">
-          <Search size={13} strokeWidth={2.2} />
-          <input
-            className="search-input"
-            placeholder={t("搜索 UID / 昵称 / 凭证文件")}
-            value={keyword}
-            onChange={(e) => {
-              setKeyword(e.target.value);
-              setPage(1);
-            }}
-          />
-        </div>
-        <div className="seg">
-          {FILTERS.map((f) => (
-            <button
-              key={f.key || "all"}
-              className={status === f.key ? "on" : ""}
-              onClick={() => {
-                setStatus(f.key);
-                setPage(1);
-              }}
-            >
-              {t(f.label)}
-            </button>
-          ))}
-        </div>
-        <button
-          className={`btn btn-ghost sm${expirySort ? " active" : ""}`}
-          data-tip={t("按积分到期时间排序：最早到期的账号排最前")}
-          onClick={() => {
-            setExpirySort((v) => !v);
-            setPage(1);
-          }}
-        >
-          <Hourglass size={12} strokeWidth={2} /> {t("到期优先")}
-        </button>
-        <div className="spacer" />
-        <span className="muted" style={{ fontSize: 12 }}>{t("共 {n} 条", { n: total })}</span>
-      </div>
 
       <div className="card" style={{ overflowX: "auto" }}>
         <div className="pk-card-h">

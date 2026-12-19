@@ -29,6 +29,46 @@ export function PageNote({ children, kind = "info" }: { children: ReactNode; kin
   );
 }
 
+/**
+ * 页首卡：说明 + 操作（+ 筛选）合成一张卡
+ * ------------------------------------------------------------
+ * 之前是「说明条」和「右对齐悬空的按钮行」两块，既割裂又在宽屏上右侧拥挤、
+ * 左侧大片空白；这里统一成一张卡：
+ *   第一行  左侧说明文字，右侧操作按钮
+ *   第二行  筛选区（分段控件 / 搜索框），带分隔线
+ */
+export function PageHeader({
+  note,
+  actions,
+  filters,
+  kind = "info",
+  icon,
+  className = "",
+}: {
+  note?: ReactNode;
+  actions?: ReactNode;
+  filters?: ReactNode;
+  kind?: "info" | "warn" | "ok" | "err";
+  /** 自定义图标；传 null 表示不显示图标 */
+  icon?: ReactNode;
+  className?: string;
+}) {
+  const Def = kind === "warn" ? TriangleAlert : kind === "ok" ? CircleCheck : kind === "err" ? CircleX : Info;
+  const Ico = icon === null ? null : (icon ?? <Def size={14} strokeWidth={2} />);
+  return (
+    <div className={`pk-head ${className}`}>
+      {note && (
+        <div className="pk-head-note">
+          {Ico}
+          <div className="pk-head-notex">{note}</div>
+        </div>
+      )}
+      {actions && <div className="pk-head-act">{actions}</div>}
+      {filters && <div className="pk-head-filters">{filters}</div>}
+    </div>
+  );
+}
+
 /** 标准卡片 */
 export function SectionCard({
   icon,

@@ -7,7 +7,7 @@ import { errText } from "../hooks/useAsync";
 import { toast } from "../components/common/Feedback";
 import { EmptyRow, ErrorBlock, SkeletonRows } from "../components/common/StateBlock";
 import { useT, t as tr } from "../i18n";
-import { PageNote } from "../components/layout/PageKit";
+import { PageHeader } from "../components/layout/PageKit";
 import type { FerryModelView, FerryStatus } from "../types";
 
 /** 判定类别的中文标签 */
@@ -107,10 +107,10 @@ export default function Ferry() {
 
   return (
     <section className="page">
-      <PageNote>
-      <p>{t("把 OpenCode 的免费模型摆渡进本网关 · 免费由价格判定，可用由探测判定 · 当前可提供 {n} 个模型", { n: available })}</p>
-      </PageNote>
-      <div className="pk-headrow"><div className="head-actions">
+      <PageHeader
+        note={<p>{t("把 OpenCode 的免费模型摆渡进本网关 · 免费由价格判定，可用由探测判定 · 当前可提供 {n} 个模型", { n: available })}</p>}
+        actions={
+          <>
           <button
             className="btn btn-ghost"
             disabled={busy !== null || !status?.enabled}
@@ -134,7 +134,9 @@ export default function Ferry() {
               <Zap size={13} strokeWidth={2} /> {t("启用")}
             </button>
           )}
-        </div></div>
+          </>
+        }
+      />
 
       {error && <ErrorBlock message={error} onRetry={() => void load()} />}
 

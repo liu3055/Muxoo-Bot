@@ -12,7 +12,7 @@ import { broadcastRefresh, errText, useAsync } from "../hooks/useAsync";
 import { ACCENTS, useAccent, useTheme } from "../hooks/useTheme";
 import { getCloseBehavior, setCloseBehavior, type CloseBehavior } from "../hooks/useCloseBehavior";
 import { setLang, t, useLang, useT } from "../i18n";
-import { PageNote } from "../components/layout/PageKit";
+import { PageHeader } from "../components/layout/PageKit";
 import type {
   AccountBackup, AwakeStatus, AutoStartStatus, BackupItem, DataMigrationDiag, GatewayConfig, InjectConfig, InjectStatus,
   ModelPrice, SchedulerStatus, SystemInfo, UpdateInfo,
@@ -140,9 +140,7 @@ export default function Settings() {
   if (bundle.error && !bundle.data) {
     return (
       <section className="page">
-        <PageNote>
-      <p>{t("网关 / 安全 / 定时任务 / 账号池 / 备份")}</p>
-      </PageNote>
+        <PageHeader note={<p>{t("网关 / 安全 / 定时任务 / 账号池 / 备份")}</p>} />
         <ErrorBlock message={bundle.error} onRetry={() => void bundle.reload()} />
       </section>
     );
@@ -150,17 +148,17 @@ export default function Settings() {
 
   return (
     <section className="page">
-      <PageNote>
-        <p>{t("网关 / 安全 / 定时任务 / 账号池 / 备份 · 保存后落盘，网关运行中自动热重启")}</p>
-      </PageNote>
-      {dirty && (
-        <div className="pk-headrow">
-          <span className="badge b-amber">
-            <span className="d" />
-            {t("有未保存的修改")}
-          </span>
-        </div>
-      )}
+      <PageHeader
+        note={<p>{t("网关 / 安全 / 定时任务 / 账号池 / 备份 · 保存后落盘，网关运行中自动热重启")}</p>}
+        actions={
+          dirty ? (
+            <span className="badge b-amber">
+              <span className="d" />
+              {t("有未保存的修改")}
+            </span>
+          ) : undefined
+        }
+      />
 
       <div className="set-grid">
         <nav className="set-nav">

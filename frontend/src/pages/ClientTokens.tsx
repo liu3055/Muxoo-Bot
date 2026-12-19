@@ -6,7 +6,7 @@ import { toast } from "../components/common/Feedback";
 import { EmptyBlock, ErrorBlock, LoadingBlock } from "../components/common/StateBlock";
 import type { ClientTokenStats } from "../types";
 import { useT } from "../i18n";
-import { PageNote } from "../components/layout/PageKit";
+import { PageHeader } from "../components/layout/PageKit";
 
 const RANGES = [
   { days: 1, label: "1 天" },
@@ -88,14 +88,16 @@ export default function ClientTokens() {
 
   return (
     <section className="page">
-      <PageNote>
-      <p>
+      <PageHeader
+        note={
+          <p>
             {t("WorkBuddy 客户端自身消耗（本机会话日志聚合，不经网关）· 与「Token 消耗」的网关口径并列")}
             <br />
             {t("金额按「设置 → 模型单价」换算")}
           </p>
-      </PageNote>
-      <div className="pk-headrow"><div className="head-actions">
+        }
+        actions={
+          <>
           <div className="seg">
             {RANGES.map((r) => (
               <button key={r.days} className={days === r.days ? "on" : ""} onClick={() => setDays(r.days)}>
@@ -114,7 +116,9 @@ export default function ClientTokens() {
           >
             <AppWindow size={13} strokeWidth={2} /> {rescanning ? t("扫描中…") : t("重新扫描")}
           </button>
-        </div></div>
+          </>
+        }
+      />
 
       {stats.error && <ErrorBlock message={stats.error} onRetry={() => void stats.reload()} />}
       {!stats.settled && !stats.error && <LoadingBlock label={t("扫描会话日志")} />}

@@ -7,7 +7,7 @@ import { errText, useAsync } from "../hooks/useAsync";
 import { confirmDialog, toast } from "../components/common/Feedback";
 import { EmptyRow, ErrorBlock, SkeletonRows } from "../components/common/StateBlock";
 import { useT, t as tr } from "../i18n";
-import { PageNote } from "../components/layout/PageKit";
+import { PageHeader } from "../components/layout/PageKit";
 import type { AgentBackup, AgentTarget } from "../types";
 
 /** 支持的客户端说明 */
@@ -153,16 +153,18 @@ export default function Agents() {
 
   return (
     <section className="page">
-      <PageNote>
-      <p>
+      <PageHeader
+        note={
+          <p>
             {t("一键把本机网关写入 Claude Code / Codex 等 AI 编程客户端的配置 · 检测到 {a} / {b} 个客户端", { a: installedCount, b: rows.length })}
           </p>
-      </PageNote>
-      <div className="pk-headrow"><div className="head-actions">
+        }
+        actions={
           <button className="btn btn-ghost" onClick={() => void targets.reload()}>
             <RefreshCw size={13} strokeWidth={2} /> {t("重新探测")}
           </button>
-        </div></div>
+        }
+      />
 
       {targets.error && <ErrorBlock message={targets.error} onRetry={() => void targets.reload()} />}
 

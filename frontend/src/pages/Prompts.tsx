@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import rawPrompts from "../data/prompts.json";
 import { toast } from "../components/common/Feedback";
 import { useT } from "../i18n";
-import { PageNote } from "../components/layout/PageKit";
+import { PageHeader } from "../components/layout/PageKit";
 
 interface PromptItem {
   id: number;
@@ -115,34 +115,32 @@ export default function Prompts() {
 
   return (
     <section className="page">
-      <PageNote>
-      <p>{t("100 条职场提效 Prompt · 按场景分类，点击卡片查看完整指令并一键复制给 AI")}</p>
-      </PageNote>
-      <div className="pk-headrow"><div className="head-actions">
-          <div className="search-box" style={{ width: 300, flex: "none", maxWidth: "none" }}>
-            <Search size={13} strokeWidth={2.2} />
-            <input
-              className="search-input"
-              placeholder={t("搜索标题、场景或指令关键词…")}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </div>
-        </div></div>
-
-      {/* 分类 Tab */}
-      <div className="flex" style={{ gap: 10, alignItems: "center", marginBottom: 14 }}>
-        <div className="seg">
-          <button className={cat === "all" ? "on" : ""} onClick={() => setCat("all")}>
-            {t("全部 · {n}", { n: ITEMS.length })}
-          </button>
-          {CATS.map((c) => (
-            <button key={c} className={cat === c ? "on" : ""} onClick={() => setCat(c)}>
-              {t(CATEGORY_ZH[c])}
-            </button>
-          ))}
-        </div>
-      </div>
+      <PageHeader
+        note={<p>{t("100 条职场提效 Prompt · 按场景分类，点击卡片查看完整指令并一键复制给 AI")}</p>}
+        filters={
+          <>
+            <div className="search-box" style={{ width: 300, flex: "none", maxWidth: "none" }}>
+              <Search size={13} strokeWidth={2.2} />
+              <input
+                className="search-input"
+                placeholder={t("搜索标题、场景或指令关键词…")}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </div>
+            <div className="seg">
+              <button className={cat === "all" ? "on" : ""} onClick={() => setCat("all")}>
+                {t("全部 · {n}", { n: ITEMS.length })}
+              </button>
+              {CATS.map((c) => (
+                <button key={c} className={cat === c ? "on" : ""} onClick={() => setCat(c)}>
+                  {t(CATEGORY_ZH[c])}
+                </button>
+              ))}
+            </div>
+          </>
+        }
+      />
 
       {/* 指令卡片网格 */}
       {list.length === 0 ? (

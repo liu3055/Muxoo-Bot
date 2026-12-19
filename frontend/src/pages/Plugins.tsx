@@ -7,7 +7,7 @@ import { pluginsApi } from "../services/api";
 import { errText, useAsync } from "../hooks/useAsync";
 import { confirmDialog, toast } from "../components/common/Feedback";
 import { ErrorBlock } from "../components/common/StateBlock";
-import { CardGrid, Field, Notice, PageNote, PageShell, SectionCard } from "../components/layout/PageKit";
+import { CardGrid, Field, Notice, PageHeader, PageShell, SectionCard } from "../components/layout/PageKit";
 import { useT, t as tr } from "../i18n";
 import type {
   PluginBackup, PluginSettings, PluginSlashCommand, PluginStatus, PluginTargetStatus,
@@ -210,11 +210,15 @@ export default function Plugins() {
 
   return (
     <PageShell>
-      <PageNote>
-        <p>{t("把 Muxoo-Bot 的能力以插件形式交给编程智能体使用：不接管、不驱动 agent，只提供数据与方法。")}</p>
-        <p>{t("覆盖客户端配置文件的写入都会先备份（可在本页底部回滚）；卸载只移除本插件写入的内容。")}</p>
-        <p>{t("注意：MCP 工具返回的本机内容会进入智能体上下文，并随请求上行到模型服务商。")}</p>
-      </PageNote>
+      <PageHeader
+        note={
+          <>
+            <p>{t("把 Muxoo-Bot 的能力以插件形式交给编程智能体使用：不接管、不驱动 agent，只提供数据与方法。")}</p>
+            <p>{t("覆盖客户端配置文件的写入都会先备份（可在本页底部回滚）；卸载只移除本插件写入的内容。")}</p>
+            <p>{t("注意：MCP 工具返回的本机内容会进入智能体上下文，并随请求上行到模型服务商。")}</p>
+          </>
+        }
+      />
 
       <SectionCard
         icon={<Plug size={16} strokeWidth={1.9} />}
@@ -236,10 +240,11 @@ export default function Plugins() {
           </Notice>
         ) : (
           <>
+            <div className="plug-cfg">
             <Field label={t("规则文本（写进 CLAUDE.md / AGENTS.md / .cursor/rules 的托管块）")}>
               <textarea
                 className="pk-mono"
-                rows={6}
+                rows={9}
                 spellCheck={false}
                 value={rulesText}
                 onChange={(e) => setRulesText(e.target.value)}
@@ -286,6 +291,7 @@ export default function Plugins() {
                 </button>
               </div>
             </Field>
+            </div>
 
             <Notice kind="warn">
               {t("放行 = 跳过确认。默认只放行只读检视与不执行项目代码的构建命令；加入 go run / npm test / make 等会执行项目代码，请自行权衡。")}
