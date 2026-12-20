@@ -1962,6 +1962,13 @@ textarea.input { height: auto; padding: 10px 12px; resize: none; }
    3) 工具条 flex-wrap:nowrap + overflow:hidden → 控件被裁掉且无法滚动查看
    ============================================================ */
 
+/* ---------- 页面纵向节奏 ----------
+   以前每页自己写 marginBottom（14/16/18 各不相同），漏写的就贴在一起
+   （插件中心：配置卡 → 插件卡网格 零间距）。
+   现在统一由这一条规则接管：页面顶层块之间的间距恒为 18px。 */
+.page > * { margin-top: 0 !important; margin-bottom: 0 !important; }
+.page > * + * { margin-top: 18px !important; }
+
 /* ---------- 页首卡 ---------- */
 .pk-head {
   display: flex; flex-wrap: wrap; align-items: flex-start;
