@@ -1,0 +1,103 @@
+/* ============================================================
+   Muxoo-Bot — Design Tokens
+   ------------------------------------------------------------
+   SaaS 控制台风：靛蓝主色 + 浅蓝灰底 + 白色圆角卡片 + 彩色统计卡。
+   结构照参考图：宽侧边栏（品牌 / 主菜单 / 其他 / 底部状态卡）、
+   顶栏（左页面标题 · 右搜索与操作）、内容区彩色卡片网格。
+   ============================================================ */
+:root {
+  color-scheme: light;
+
+  --font: "Inter", "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+  --mono: "SF Mono", "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
+
+  --r-sm: 8px; --r-md: 10px; --r-lg: 14px; --r-xl: 18px; --r-2xl: 24px;
+
+  --ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  /* ---- 表面：浅蓝灰底 + 白卡 ---- */
+  --bg: #F1F3F9;
+  --surface: #FFFFFF;
+  --surface-2: #F7F8FC;
+  --surface-3: #EFF1F7;
+  --outline: #E6E9F2;
+  --outline-2: #D9DDE9;
+  --border: var(--outline);
+
+  /* ---- 文字 ---- */
+  --text-1: #171A23;
+  --text-2: #5C6370;
+  --text-3: #9AA1AD;
+
+  /* ---- 品牌：靛蓝 ---- */
+  --primary: #4F6BF6;
+  --primary-h: #3E57E0;
+  --primary-soft: rgba(79, 107, 246, 0.10);
+  --accent: #7C5CFF;
+  --accent-soft: rgba(124, 92, 255, 0.12);
+  --green: #16A34A;  --green-soft: #E4F7ED;
+  --amber: #E8A317;  --amber-soft: #FDF3DE;
+  --red:   #E5484D;  --red-soft:   #FDEBEC;
+  --blue:  #4F6BF6;  --blue-soft:  #E8EEFF;
+  --purple: #7C5CFF; --purple-soft: #F1E9FF;
+
+  /* ---- 侧边栏：白底，激活项是实心靛蓝药丸 ---- */
+  --sidebar-bg: #FFFFFF;
+  --sidebar-hover: #F5F7FC;
+  --sidebar-active: #4F6BF6;
+  --sidebar-text: #5C6370;
+  --sidebar-text-hi: #171A23;
+
+  --shadow-1: 0 1px 2px rgba(23, 26, 35, 0.04);
+  --shadow-2: 0 4px 16px rgba(23, 26, 35, 0.06);
+  --shadow-3: 0 12px 32px rgba(23, 26, 35, 0.10);
+  --shadow-card: 0 2px 8px rgba(23, 26, 35, 0.04);
+  --titlebar-bg: #FFFFFF;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #12141B;
+  --surface: #191C25;
+  --surface-2: #1F232E;
+  --surface-3: #272B38;
+  --outline: #2A2F3C;
+  --outline-2: #353B4A;
+  --text-1: #E9ECF3;
+  --text-2: #9AA3B5;
+  --text-3: #5D6577;
+
+  --primary-soft: rgba(79, 107, 246, 0.18);
+  --accent-soft: rgba(124, 92, 255, 0.18);
+  --green-soft: rgba(22, 163, 74, 0.16);
+  --amber-soft: rgba(232, 163, 23, 0.16);
+  --red-soft: rgba(229, 72, 77, 0.16);
+  --blue-soft: rgba(79, 107, 246, 0.16);
+  --purple-soft: rgba(124, 92, 255, 0.16);
+
+  --sidebar-bg: #16181F;
+  --sidebar-hover: rgba(255, 255, 255, 0.05);
+  --sidebar-active: #4F6BF6;
+  --sidebar-text: rgba(255, 255, 255, 0.62);
+  --sidebar-text-hi: rgba(255, 255, 255, 0.92);
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-2: 0 4px 16px rgba(0, 0, 0, 0.45);
+  --shadow-3: 0 12px 32px rgba(0, 0, 0, 0.5);
+  --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.3);
+  --titlebar-bg: #16181F;
+}
+
+/* 强调色预设 */
+[data-accent="ocean"]   { --primary:#3B82F6; --primary-h:#2563EB; --primary-soft:rgba(59,130,246,.12); }
+[data-accent="emerald"] { --primary:#16A34A; --primary-h:#15803D; --primary-soft:rgba(22,163,74,.12); }
+[data-accent="violet"]  { --primary:#7C5CFF; --primary-h:#6344E6; --primary-soft:rgba(124,92,255,.12); }
+[data-accent="rose"]    { --primary:#E5487F; --primary-h:#C93A6B; --primary-soft:rgba(229,72,127,.12); }
+[data-accent="amber"]   { --primary:#E8A317; --primary-h:#C98A0E; --primary-soft:rgba(232,163,23,.14); }
+
+[data-theme="dark"][data-accent="ocean"]   { --primary-soft:rgba(59,130,246,.20); }
+[data-theme="dark"][data-accent="emerald"] { --primary-soft:rgba(22,163,74,.20); }
+[data-theme="dark"][data-accent="violet"]  { --primary-soft:rgba(124,92,255,.20); }
+[data-theme="dark"][data-accent="rose"]    { --primary-soft:rgba(229,72,127,.20); }
+[data-theme="dark"][data-accent="amber"]   { --primary-soft:rgba(232,163,23,.22); }
