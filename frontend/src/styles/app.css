@@ -98,14 +98,21 @@ body {
 .tb-check:hover { background: var(--surface-3); color: var(--text-1); }
 .tb-check:active { transform: scale(.97); }
 .tb-check:disabled { opacity: .6; cursor: default; }
-/* 立即更新（标题栏）：发现新版本时替换「检查更新」，实色主色 + 呼吸光晕 */
+/* 立即更新（标题栏）：发现新版本时替换「检查更新」。
+   改成实心主色胶囊：白字白图标 + 轻投影，不做呼吸光晕（浅紫底 + 闪烁在白顶栏里发脏）。 */
 .tb-check.tb-update {
-  background: var(--primary-soft); color: var(--primary); font-weight: 600;
-  animation: update-pulse 2.2s ease-in-out infinite;
+  background: var(--primary); color: #fff; font-weight: 600;
+  padding: 0 13px; border-radius: 999px;
+  box-shadow: 0 2px 6px rgba(79, 107, 246, .3);
 }
-.tb-check.tb-update:hover { background: var(--primary-soft); color: var(--primary); }
+.tb-check.tb-update:hover { background: var(--primary-h); color: #fff; }
+.tb-check.tb-update:active { transform: scale(.97); }
 .tb-check.tb-update:disabled { opacity: .75; }
-@media (prefers-reduced-motion: reduce) { .tb-check.tb-update { animation: none; } }
+/* 更新进行中：降饱和一点，别跟可点击状态抢注意力 */
+.tb-check.tb-update.busy {
+  background: var(--surface-2); color: var(--text-2);
+  border: 1px solid var(--outline-2); box-shadow: none;
+}
 /* 语言切换：标题栏分段控件（中 / EN），当前语言高亮 */
 .lang-switch {
   flex: none; height: 28px; padding: 0 3px; border-radius: 7px;

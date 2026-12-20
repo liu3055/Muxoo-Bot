@@ -10,9 +10,13 @@
 
 **技术栈**：Wails v3 (beta.23) + Go 1.22+ · React 18 + TypeScript + Vite · Zustand · 设计系统见 `../docs/UI-DESIGN.md`
 
-**仓库地址**：<https://github.com/HanoCode/BuddyBot>
+**当前版本**：v1.0.19（独立发行线，版本号高于官方 1.0.18）
 
-**下载地址**：前往 [Releases 页面](https://github.com/HanoCode/BuddyBot/releases/latest) 下载对应平台的最新安装包（macOS / Windows / Linux）。
+**仓库地址**：<https://github.com/liu3055/MuxooBot>
+
+**下载地址**：前往 [Releases 页面](https://github.com/liu3055/MuxooBot/releases/latest) 下载对应平台的最新安装包（macOS / Windows / Linux）。
+
+> **关于「同步官方」**：本仓库是独立发行线。GitHub 的 fork **不会自动同步**上游代码与 Release —— 官方发布新版本时，本仓库的代码、版本号、安装包都不会变，应用内的「检查更新」也只认本仓库（`liu3055/MuxooBot`）。想要官方更新时需要手动拉取上游再合并；不想要就保持现状，互不影响。
 
 ### 赞赏支持
 
@@ -33,6 +37,40 @@
 | 2026-09-12 | 星河\_风 | ¥18.88 | 微信   | 猫猫旅行太好用了 😄 |
 | 2026-09-15 | M\*\*o   |  ¥6.66 | 支付宝 | 网关很稳，赞一个   |
 | 2026-09-18 | 阿哲     | ¥50.00 | 微信   | 加油，期待更多功能 |
+
+---
+
+## 更新内容
+
+### v1.0.19
+
+**切号：按勾选复制会话**
+
+- 切号不再全量克隆会话库：切号前弹出勾选清单，只复制你勾中的会话；一个都不勾就完全不复制
+- 会话库快照自动清理：切号只保留最近 3 份快照，不再每次切号都堆一份全库副本
+- 新增后端接口 `ClientSwitchAPI.SwitchWithSessions` 与可克隆会话清单（`Precheck.sessions`）
+
+**界面：全新页首工具层**
+
+- 页首改成统一的「说明 + 操作」卡：说明在左、操作在右；需要筛选时下方接一条可换行的筛选带
+- 全站替换旧的「说明条 + 右对齐悬空按钮行」两段式结构（账号管理 / Token 消耗 / 客户端消耗 / API 密钥 /
+  智能体接入 / 免费额度 / 插件中心 / 技能市场 / 提效指令库 / 日志查看 / 聊天测试 / 设置）
+- 白色宽侧栏 + 顶栏显示当前页面标题；控制台改为渐变主卡 + 彩色统计卡 + 趋势图
+- 页面纵向节奏统一为 18px：以前每页自己写 marginBottom，漏写的就贴在一起
+
+**修掉的实际问题**
+
+- 日志查看页筛选条 `nowrap` + `overflow:hidden` 把「积分明细」「近 1 小时」「2xx 成功」等选项直接裁掉，
+  且全局隐藏滚动条导致无法横向查看 —— 现改为可换行，所有筛选项完整可见
+- 分段控件轨道底色与页面底色几乎同色（只剩一个孤立白药丸），现给轨道加描边、选中项白底主色字
+- 插件中心「规则文本 / 安全命令放行白名单」改为左右两栏并排，白名单收进带边框的容器
+- 「立即更新」按钮从浅紫底+呼吸光晕改为实心主色胶囊 + 上箭头图标；下载中降级为中性态
+- 命令面板（Ctrl/⌘+K）补齐智能体接入 / 免费额度 / 插件中心 / 技能市场 / 提效指令库五个页面
+
+**发行**
+
+- 版本号提升到 1.0.19（高于官方 1.0.18），应用内「检查更新」的通道改指本仓库 `liu3055/MuxooBot`：
+  官方发布新版本不会覆盖这份定制发行线
 
 ---
 
@@ -78,6 +116,13 @@
 
 ![Token 消耗](docs/screenshots/tokens.png)
 
+### 客户端消耗
+
+扫描本机 WorkBuddy 会话日志（`~/.workbuddy` / `~/.workbuddy-ai`）聚合客户端**自身**的真实 token 用量：
+输入 / 输出 / 缓存读写、模型 / 项目 / 会话排行，与网关口径并列对照。
+
+![客户端消耗](docs/screenshots/client-tokens.png)
+
 ### 账号管理
 
 账号池核心：扫描本机凭证目录自动建池，支持扫码接入（国内/国际版）、凭证导入导出、批量签到、批量禁用；按状态（在线/冷却/过期/需重登/已禁用）筛选、到期优先排序；单账号可查看积分余额、Token 有效期、最近活动并手动刷新。
@@ -112,6 +157,21 @@
 支持勾选模型槽位、按家族筛选、一键接入与回滚（undo），客户端备份可随时还原。
 
 ![智能体接入](docs/screenshots/agents.png)
+
+### 免费额度
+
+把 OpenCode 的免费模型摆渡进本网关：免费由价格判定、可用由探测判定，探测通过的模型会出现在
+`/v1/models`、智能体接入与密钥的模型选择里；取消勾选即不再对外提供。
+
+![免费额度](docs/screenshots/ferry.png)
+
+### 插件中心
+
+把 Muxoo-Bot 的能力以插件形式交给编程智能体使用（不接管、不驱动 agent，只提供数据与方法）：
+MCP 工具接入、规则一源多写、安全命令自动放行、会话上下文注入、任务完成推送、提效指令安装为命令。
+规则文本写进各客户端的托管块，白名单决定哪些命令免确认执行，每次写入前自动备份可回滚。
+
+![插件中心](docs/screenshots/plugins.png)
 
 ### 技能市场
 
@@ -211,7 +271,7 @@ workbuddy-desktop/
     ├── src/
     │   ├── styles/         # tokens.css（设计系统）+ app.css（组件样式）
     │   ├── components/     # layout（TitleBar/Sidebar）+ common（反馈/状态块）
-    │   ├── pages/          # Dashboard / Tokens / ClientTokens / Accounts / Keys / Chat / Agents / Skills / Prompts / Logs / Settings
+    │   ├── pages/          # Dashboard / Tokens / ClientTokens / Accounts / Keys / Chat / Agents / Ferry / Plugins / Skills / Prompts / Logs / Settings
     │   ├── services/       # api.ts（IPC 桥接，零 mock）+ events.ts（后端事件订阅）
     │   ├── hooks/          # useAsync（真实错误暴露）/ useTheme
     │   └── types/          # 从 Wails 生成绑定再导出（单一类型来源）

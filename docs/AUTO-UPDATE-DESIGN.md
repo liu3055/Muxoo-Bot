@@ -1,6 +1,7 @@
-# BuddyBot 在线更新（Auto Update）— 实现文档
+# Muxoo-Bot 在线更新（Auto Update）— 实现文档
 
-> 更新通道：GitHub Releases（`HanoCode/BuddyBot`）。Gitee 方案已评估、暂不启用（决策记录见 §9）。
+> 更新通道：GitHub Releases（`liu3055/MuxooBot`，即本仓库）。Gitee 方案已评估、暂不启用（决策记录见 §9）。
+> 本仓库是独立发行线：更新通道只认自己，官方仓库发新版本不会覆盖本发行线。
 > 本文档描述当前代码的真实实现，代码位置见各节标注。
 
 ## 1. 架构总览
@@ -24,7 +25,8 @@
 
 - 唯一来源 = git tag。CI 传 `APP_VERSION=<tag 去掉 v>` → 平台 Taskfile 拼进
   `-X workbuddy-desktop/internal/api.appVersion=<ver>`（`build/darwin/Taskfile.yml`、`build/windows/Taskfile.yml`）。
-- 代码默认 `1.0.0`；`updateRepo` 默认 `HanoCode/BuddyBot`，均可被 ldflags 覆盖（如指向测试仓库）。
+- 代码默认 `1.0.19`；`updateRepo` 默认 `liu3055/MuxooBot`，均可被 ldflags 覆盖（如指向测试仓库）。
+  发布流水线额外注入 `UPDATE_REPO=${{ github.repository }}`，保证「从哪个仓库构建就检查哪个仓库」。
 - 版本比较用自研 `compareVersion`（a.b.c 数值逐段比较，缺段补 0）。
 
 ## 3. 产物命名与匹配（关键约定）

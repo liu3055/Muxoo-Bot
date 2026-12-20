@@ -25,14 +25,15 @@ var processStart = time.Now()
 // appVersion 应用版本。发布构建时通过 ldflags 注入：
 //
 //	go build -ldflags "-X workbuddy-desktop/internal/api.appVersion=1.1.0"
-var appVersion = "1.0.0"
+var appVersion = "1.0.19"
 
-// updateRepo GitHub 更新通道（owner/repo）。默认指向正式发布仓库；
+// updateRepo GitHub 更新通道（owner/repo）。Muxoo-Bot 是独立发行线，
+// 更新只认自己的仓库 —— 不指向官方仓库，避免官方发新版时把定制版覆盖掉。
 // 构建期仍可用 ldflags 覆盖（如指向测试仓库）。为空表示未配置更新通道
 // （CheckUpdate 如实返回不支持，不假装检测）。
 //
 //	go build -ldflags "-X workbuddy-desktop/internal/api.updateRepo=owner/repo"
-var updateRepo = "HanoCode/BuddyBot"
+var updateRepo = "liu3055/MuxooBot"
 
 const updateCheckTimeout = 15 * time.Second
 

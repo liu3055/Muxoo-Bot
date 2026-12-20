@@ -4,6 +4,7 @@ import {
   LayoutDashboard, Coins, Users, KeyRound, MessageSquare, ScrollText, Settings,
   Power, RotateCw, RefreshCw, Moon, Search, CornerDownLeft, ArrowUpDown, SlidersHorizontal,
   Coffee, Blocks, Puzzle, ArrowUpCircle, FolderOpen, Archive, AppWindow,
+  Plug, Cpu, BookOpen, Sparkles,
 } from "lucide-react";
 import { accountsApi, configApi, gatewayApi, injectApi, keysApi, powerApi, systemApi } from "../../services/api";
 import { toast } from "../common/Feedback";
@@ -101,6 +102,11 @@ export default function CommandPalette() {
       { id: "page-keys", label: t("API 密钥"), group: t("页面"), icon: <KeyRound size={14} strokeWidth={2} />, run: () => go("/keys") },
       { id: "page-chat", label: t("聊天测试"), group: t("页面"), icon: <MessageSquare size={14} strokeWidth={2} />, run: () => go("/chat") },
       { id: "page-logs", label: t("日志查看"), group: t("页面"), icon: <ScrollText size={14} strokeWidth={2} />, run: () => go("/logs") },
+      { id: "page-agents", label: t("智能体接入"), group: t("页面"), icon: <Plug size={14} strokeWidth={2} />, run: () => go("/agents") },
+      { id: "page-ferry", label: t("免费额度"), group: t("页面"), icon: <Cpu size={14} strokeWidth={2} />, run: () => go("/ferry") },
+      { id: "page-plugins", label: t("插件中心"), group: t("页面"), icon: <Puzzle size={14} strokeWidth={2} />, run: () => go("/plugins") },
+      { id: "page-skills", label: t("技能市场"), group: t("页面"), icon: <BookOpen size={14} strokeWidth={2} />, run: () => go("/skills") },
+      { id: "page-prompts", label: t("提效指令库"), group: t("页面"), icon: <Sparkles size={14} strokeWidth={2} />, run: () => go("/prompts") },
       { id: "page-settings", label: t("系统设置"), group: t("页面"), icon: <Settings size={14} strokeWidth={2} />, run: () => go("/settings") },
       { id: "act-gw-start", label: t("启动网关"), group: t("动作"), icon: <Power size={14} strokeWidth={2} />, run: () => gatewayAction("start") },
       { id: "act-gw-stop", label: t("停止网关"), group: t("动作"), icon: <Power size={14} strokeWidth={2} />, run: () => gatewayAction("stop") },

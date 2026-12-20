@@ -1,4 +1,4 @@
-import { Moon, Search, Sun, RefreshCw, Power, RotateCw, ChevronDown, Settings, CircleArrowUp, Loader2, PanelLeftClose, PanelLeftOpen, Languages, Puzzle, X, Minus, Plus, Download, Github } from "lucide-react";
+import { Moon, Search, Sun, RefreshCw, Power, RotateCw, ChevronDown, Settings, CircleArrowUp, Loader2, PanelLeftClose, PanelLeftOpen, Languages, Puzzle, X, Minus, Plus, Github } from "lucide-react";
 import { Application, Window } from "@wailsio/runtime";
 import { useTheme } from "../../hooks/useTheme";
 import { getCloseBehavior } from "../../hooks/useCloseBehavior";
@@ -248,12 +248,12 @@ export default function TitleBar({ collapsed, onToggleCollapse }: Props) {
   // 发现新版本时变为高亮「立即更新」，点击走下载→校验→自动替换重启
   const checkBtn = update?.hasUpdate && update.downloadUrl ? (
     <button
-      className="tb-check tb-update"
+      className={`tb-check tb-update${updating ? " busy" : ""}`}
       data-tip={update.autoInstall ? t("下载、校验后自动替换并重启") : update.note}
       disabled={updating}
       onClick={() => void doUpdate()}
     >
-      {updating ? <Loader2 size={13} strokeWidth={2.2} className="spin" /> : <Download size={13} strokeWidth={2.2} />}
+      {updating ? <Loader2 size={13} strokeWidth={2.2} className="spin" /> : <CircleArrowUp size={13} strokeWidth={2.4} />}
       {updating
         ? upStage?.stage === "downloading"
           ? `${t("下载中")} ${upStage.percent}%`
