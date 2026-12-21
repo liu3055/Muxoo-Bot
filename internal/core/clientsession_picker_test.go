@@ -20,7 +20,7 @@ func TestCloneClientSessionsAtSelectedOnly(t *testing.T) {
 	backupDir := filepath.Join(root, "clientswitch")
 
 	// 只勾 s-a1（s-a2 / s-claw 未勾；s-a3 是云端会话，本就不克隆）
-	n, err := cloneClientSessionsAt(root, backupDir, "uid-a", "uid-b", map[string]bool{"s-a1": true})
+	n, _, err := cloneClientSessionsAt(root, backupDir, "uid-a", "uid-b", map[string]bool{"s-a1": true})
 	if err != nil {
 		t.Fatalf("按勾选克隆失败: %v", err)
 	}
@@ -48,7 +48,7 @@ func TestCloneClientSessionsAtEmptySelection(t *testing.T) {
 	dbPath := filepath.Join(root, "workbuddy.db")
 	backupDir := filepath.Join(root, "clientswitch")
 
-	n, err := cloneClientSessionsAt(root, backupDir, "uid-a", "uid-b", map[string]bool{})
+	n, _, err := cloneClientSessionsAt(root, backupDir, "uid-a", "uid-b", map[string]bool{})
 	if err != nil {
 		t.Fatalf("空白名单克隆失败: %v", err)
 	}
@@ -158,7 +158,7 @@ func TestCloneClientSessionsAtSkipsBodyless(t *testing.T) {
 	db.Close()
 
 	backupDir := filepath.Join(root, "clientswitch")
-	n, err := cloneClientSessionsAt(root, backupDir, "uid-a", "uid-b", map[string]bool{"s-shell": true})
+	n, _, err := cloneClientSessionsAt(root, backupDir, "uid-a", "uid-b", map[string]bool{"s-shell": true})
 	if err != nil {
 		t.Fatalf("克隆失败: %v", err)
 	}

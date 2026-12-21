@@ -70,6 +70,11 @@
   session). When restoring a snapshot fails, the switch now retries once with the official-client
   credential; every successful switch stores a fresh snapshot; when neither exists, the error tells you to
   scan that account under "Add account -> Official client"
+- **Sync back into the original session**: when switching and a selected session already has a counterpart
+  (same session family, recorded in `~/.buddybot/clientswitch/session_links.json`) in the target account, the
+  latest body and metadata are synced into that original session (keeping its id and created time) instead of
+  creating a second copy; a new copy is only created when the target account has no such session. Switching
+  back and forth keeps one session per account with two-way content sync
 - **Prefer wbcreds when the auth file is missing**: after the client signs itself out (401) the auth file is
   gone and the old snapshot has usually been rotated stale; switching to that account now uses the official-client
   credential (wbcreds) directly instead of writing the stale snapshot and triggering another 401 sign-out

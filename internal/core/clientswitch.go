@@ -647,13 +647,20 @@ func (s *Service) clientSwitchAccount(uid string, selected map[string]bool) erro
 		} else {
 			switchStep("sessions", fmt.Sprintf("克隆勾选的 %d 个会话到 %s（源账号会话保留）", want, acc.Nickname))
 		}
-		n, merr := s.cloneClientSessions(pre.CurrentUID, uid, selected)
-		switchLog(logDir, "clone from=%s to=%s selected=%d -> copied=%d err=%v", pre.CurrentUID, uid, len(selected), n, merr)
+		copied, synced, merr := s.cloneClientSessions(pre.CurrentUID, uid, selected)
+		switchLog(logDir, "clone from=%s to=%s selected=%d -> copied=%d synced=%d err=%v", pre.CurrentUID, uid, len(selected), copied, synced, merr)
 		if merr != nil {
 			_ = startOfficialClient(pre.ClientPath, s.GetConfig().Inject.Port)
 			return fmt.Errorf("克隆会话失败（登录位未改动，客户端已重新打开）: %w", merr)
 		}
-		switchStep("sessions", fmt.Sprintf("已克隆 %d 个会话", n))
+		switch {
+		case copied > 0 && synced > 0:
+			switchStep("sessions", fmt.Sprintf("已克隆 %d 个会话，并把 %d 个会话的最新内容同步回原会话", copied, synced))
+		case synced > 0:
+			switchStep("sessions", fmt.Sprintf("已把 %d 个会话的最新内容同步回原会话", synced))
+		default:
+			switchStep("sessions", fmt.Sprintf("已克隆 %d 个会话", copied))
+		}
 	}
 
 	// 4. 写入目标账号凭证到官方登录位（原子写）
