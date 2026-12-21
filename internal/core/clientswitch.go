@@ -487,6 +487,20 @@ func (s *Service) clientSwitchAccount(uid string, selected map[string]bool) erro
 	credSource := ""
 	if sameAccount {
 		switchStep("refresh", "目标账号已是官方客户端当前登录账号，跳过凭证刷新与登录位重写")
+	} else if pre.CurrentUID == "" && s.HasWorkBuddyClientCred(uid) {
+		// 登录位不存在/读不到当前账号（客户端刚自行登出、登录位被删）：此时旧快照很可能
+		// 已被客户端刷新轮换作废，优先用官方客户端授权凭证（wbcreds）而不是过期快照。
+		wb, _, werr := s.LoadWorkBuddyClientCred(uid)
+		if werr != nil || wb == nil {
+			return fmt.Errorf("读取官方客户端授权凭证失败: %v", werr)
+		}
+		if wb.UID != "" && wb.UID != uid {
+			return fmt.Errorf("官方客户端授权凭证属于账号 %s，与目标账号 %s 不一致，请重新扫码授权", wb.UID, uid)
+		}
+		cred = wb
+		credSource = "wbcreds-no-current"
+		switchLog(logDir, "cred source=wbcreds(no-current) target=%s domain=%s expiresAt=%d", uid, wb.Domain, wb.ExpiresAtUnix)
+		switchStep("refresh", "官方客户端当前未登录，使用该账号的官方客户端授权凭证（workbuddy.cn 域）恢复登录")
 	} else if raw, ok := s.loadOfficialSessionSnapshot(uid); ok {
 		snapshotPayload = raw
 		credSource = "snapshot"
@@ -596,6 +610,21 @@ func (s *Service) clientSwitchAccount(uid string, selected map[string]bool) erro
 		}
 	}
 
+	// 2.2 停客户端后再确认一次当前账号：预检时登录位可能正处于客户端删除/重写窗口而读不到
+	// uid，会把「切到当前已登录的账号」误判为换号，拿可能已过期的旧快照重写登录位
+	// （旧快照刷新 401 → 客户端登出 → 界面显示需要重新登录）。
+	// 若此刻登录位 uid 就是目标账号，按同账号处理：不克隆、不重写登录位，只清标记并启动。
+	if !sameAccount {
+		if raw, rerr := os.ReadFile(pre.OfficialAuthFile); rerr == nil && len(raw) > 0 && clientSessionUID(raw) == uid {
+			sameAccount = true
+			snapshotPayload = nil
+			cred = nil
+			credSource = "same-after-stop"
+			switchLog(logDir, "same account confirmed after stop uid=%s -> skip rewrite/clone", uid)
+			switchStep("refresh", "退出客户端后确认官方登录位已是目标账号，跳过凭证写入与会话克隆")
+		}
+	}
+
 	// 3. 保留会话：先克隆会话、再改写登录位（顺序很重要）。
 	//   - 克隆期间登录位仍保持为当前账号原文：即使还有残留客户端进程，它也不会因为
 	//     「登录位变成别的账号」而立即自行刷新/登出（删登录位 + 写登出标记），把克隆/写入打乱；
@@ -605,7 +634,7 @@ func (s *Service) clientSwitchAccount(uid string, selected map[string]bool) erro
 	// 而「改归属」式迁移会让源账号永久失去这些会话。
 	//
 	// selected != nil 时只复制用户勾选的会话；空白名单 = 一个都不复制。
-	if pre.CurrentUID != "" && pre.CurrentUID != uid && pre.LocalSessions > 0 {
+	if !sameAccount && pre.CurrentUID != "" && pre.CurrentUID != uid && pre.LocalSessions > 0 {
 		want := pre.LocalSessions
 		all := selected == nil
 		if !all {

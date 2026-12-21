@@ -70,6 +70,13 @@
   session). When restoring a snapshot fails, the switch now retries once with the official-client
   credential; every successful switch stores a fresh snapshot; when neither exists, the error tells you to
   scan that account under "Add account -> Official client"
+- **Prefer wbcreds when the auth file is missing**: after the client signs itself out (401) the auth file is
+  gone and the old snapshot has usually been rotated stale; switching to that account now uses the official-client
+  credential (wbcreds) directly instead of writing the stale snapshot and triggering another 401 sign-out
+- **Re-check the current account after stopping the client**: the precheck may read an empty UID while the
+  client is deleting/rewriting the auth file, mistaking "switch to the current account" for an account change;
+  the auth file is read once more after stopping, and if it already belongs to the target the switch is treated
+  as same-account (no rewrite, no clone), avoiding a stale-snapshot 401 sign-out
 - **Concurrency guard and faster switch**: switching is now mutex-protected (clicking again while a switch is
   running returns a clear "switch in progress" error instead of concurrently rewriting the auth file);
   stopping the client is unconditional with a short wait (no longer relying only on the precheck result, so a
