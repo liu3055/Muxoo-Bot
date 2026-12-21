@@ -155,6 +155,8 @@ export function SetDisabled(uid: string, disabled: boolean): $CancellablePromise
 /**
  * StartOAuth 发起设备授权：请求上游签发 state，返回官方授权页地址（authUrl）。
  * 用户在浏览器完成登录后，前端轮询 PollOAuth 检测结果并自动落盘凭证。
+ * region="workbuddy" 是「官方客户端」通道（workbuddy.cn 域，5.13.1+ 客户端登录域），
+ * 签发的凭证只保存为客户端切换用的 wbcreds，不进入网关账号池。
  */
 export function StartOAuth(region: string): $CancellablePromise<$models.OAuthHint | null> {
     return $Call.ByID(3781023231, region);

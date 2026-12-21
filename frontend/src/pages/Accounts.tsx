@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { QRCodeSVG } from "qrcode.react";
 import {
   Ban, Check, ChevronLeft, ChevronRight, CircleCheck, Coins, Copy, Download, ExternalLink, FolderOpen, Globe, Hourglass, Loader2, MonitorSmartphone, Play,
-  RefreshCw, Search, Trash2, TriangleAlert, Upload, Users, X,
+  RefreshCw, Search, ShieldCheck, Trash2, TriangleAlert, Upload, Users, X,
 } from "lucide-react";
 import { accountsApi, clientSwitchApi } from "../services/api";
 import { broadcastRefresh, errText, useAsync } from "../hooks/useAsync";
@@ -110,7 +110,7 @@ export default function Accounts() {
   const [busyTypes, setBusyTypes] = useState<string[]>([]);
   // 接入账号弹窗：pick 选站点/地区 → waiting 出二维码等扫码 → success / error 终态
   const [oauth, setOauth] = useState<null | {
-    region: "cn" | "global";
+    region: "cn" | "global" | "workbuddy";
     phase: "pick" | "waiting" | "success" | "error";
     elapsed: number;
     url?: string;
@@ -442,7 +442,7 @@ export default function Accounts() {
   };
   useEffect(() => stopOAuthPolling, []);
 
-  const startOAuth = async (region: "cn" | "global", regionCode = "") => {
+  const startOAuth = async (region: "cn" | "global" | "workbuddy", regionCode = "") => {
     if (region === "global" && !regionCode) {
       setPickedGlobal(true);
       toast.warn(t("请先选择国际版地区"), t("未完成地区注册的国际版账号，登录后聊天会报 14017"));
@@ -463,7 +463,14 @@ export default function Accounts() {
             stopOAuthPolling();
             oauthRetries.current = 0;
             setOauth({ region, phase: "success", elapsed: 0, nickname: res.nickname, updated: res.updated, note: res.note });
-            toast.success(res.updated ? t("凭证已更新") : t("登录成功"), `${res.nickname || res.uid} ${t("已加入账号池")}`);
+            if (res.realm === "workbuddy") {
+              toast.success(
+                res.updated ? t("官方客户端凭证已更新") : t("官方客户端授权成功"),
+                `${res.nickname || res.uid} ${t("的官方客户端登录凭证已保存，可用于切号")}`,
+              );
+            } else {
+              toast.success(res.updated ? t("凭证已更新") : t("登录成功"), `${res.nickname || res.uid} ${t("已加入账号池")}`);
+            }
             accountsApi.focusMainWindow().catch(() => undefined);
             await load();
             broadcastRefresh();
@@ -522,7 +529,7 @@ export default function Accounts() {
 
   // 应用内登录窗口：手机号+短信登录完全在应用内完成（WebView 加载官方授权页）
   const openInAppLogin = async () => {
-    if (!oauth) return;
+    if (!oauth || oauth.region === "workbuddy") return;
     try {
       await accountsApi.openLoginWindow(oauth.region);
       toast.info(t("已打开应用内登录窗口"), t("手机号登录可在窗口内完成，登录后凭证自动落盘"));
@@ -1493,6 +1500,16 @@ export default function Accounts() {
                       <span className="oauth-card-top"><Globe size={14} strokeWidth={2} /><b>{t("国际版")}</b></span>
                       <span className="oauth-card-url">www.workbuddy.ai</span>
                     </button>
+                    <button
+                      className="oauth-card"
+                      onClick={() => void startOAuth("workbuddy")}
+                    >
+                      <span className="oauth-card-top"><ShieldCheck size={14} strokeWidth={2} /><b>{t("官方客户端")}</b></span>
+                      <span className="oauth-card-url">www.workbuddy.cn</span>
+                    </button>
+                  </div>
+                  <div className="muted" style={{ fontSize: 12, lineHeight: 1.6 }}>
+                    {t("「官方客户端」用于切换 WorkBuddy 5.13+ 客户端的登录账号：用账号池里的账号扫码一次，保存该账号的客户端登录凭证（不改变账号池凭证，也不会让账号掉线）。")}
                   </div>
                   {pickedGlobal && (
                     <div className="oauth-region-picker">
@@ -1535,7 +1552,7 @@ export default function Accounts() {
                         <div>
                           <b>{t("等待扫码授权…")}</b>
                           <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-                            {t("用手机扫上方二维码（{region}）· 已等待 {sec} 秒", { region: oauth.region === "cn" ? t("国内版") : `${t("国际版")} · ${globalRegion}`, sec: oauth.elapsed })}
+                            {t("用手机扫上方二维码（{region}）· 已等待 {sec} 秒", { region: oauth.region === "cn" ? t("国内版") : oauth.region === "workbuddy" ? t("官方客户端") : `${t("国际版")} · ${globalRegion}`, sec: oauth.elapsed })}
                           </div>
                         </div>
                       </div>
@@ -1544,9 +1561,11 @@ export default function Accounts() {
                   </div>
                   {oauth.url && (
                     <div className="flex" style={{ gap: 8 }}>
-                        <button className="btn btn-primary sm" onClick={() => void openInAppLogin()}>
-                          <MonitorSmartphone size={12} strokeWidth={2} /> {t("应用内登录（手机号）")}
-                        </button>
+                        {oauth.region !== "workbuddy" && (
+                          <button className="btn btn-primary sm" onClick={() => void openInAppLogin()}>
+                            <MonitorSmartphone size={12} strokeWidth={2} /> {t("应用内登录（手机号）")}
+                          </button>
+                        )}
                         <button className="btn btn-soft sm" onClick={() => void copyOAuthURL()}>
                           {copied ? <Check size={12} strokeWidth={2.4} /> : <Copy size={12} strokeWidth={2} />}
                           {copied ? t("已复制") : t("复制链接")}
@@ -1557,7 +1576,9 @@ export default function Accounts() {
                       </div>
                   )}
                   <div className="muted" style={{ fontSize: 12, lineHeight: 1.6 }}>
-                    {t("在手机上完成登录后，凭证会自动落盘并加入账号池，本窗口将自动关闭。二维码约 15 分钟有效，过期请重新生成。")}
+                    {oauth.region === "workbuddy"
+                      ? t("在手机上完成授权后，官方客户端登录凭证会自动保存（不改变账号池凭证）。二维码约 15 分钟有效，过期请重新生成。")
+                      : t("在手机上完成登录后，凭证会自动落盘并加入账号池，本窗口将自动关闭。二维码约 15 分钟有效，过期请重新生成。")}
                   </div>
                   <div className="flex" style={{ gap: 8 }}>
                     <button className="btn btn-ghost sm" onClick={() => void accountsApi.openAuthDir()}>{t("打开凭证目录")}</button>
@@ -1581,10 +1602,21 @@ export default function Accounts() {
                     <CircleCheck size={64} strokeWidth={1.6} />
                   </div>
                   <div>
-                    <b>{oauth.updated ? t("凭证已更新") : t("添加成功")}</b>
-                    <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-                      {(oauth.nickname || t("账号"))} {t("已加入账号池")}
-                    </div>
+                    {oauth.region === "workbuddy" ? (
+                      <>
+                        <b>{oauth.updated ? t("官方客户端凭证已更新") : t("官方客户端授权成功")}</b>
+                        <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+                          {(oauth.nickname || t("账号"))} {t("的客户端登录凭证已保存，切到该账号时可直接登录官方客户端")}
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <b>{oauth.updated ? t("凭证已更新") : t("添加成功")}</b>
+                        <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+                          {(oauth.nickname || t("账号"))} {t("已加入账号池")}
+                        </div>
+                      </>
+                    )}
                     {oauth.note && (
                       <div className="muted" style={{ fontSize: 12, marginTop: 4, lineHeight: 1.6 }}>{oauth.note}</div>
                     )}

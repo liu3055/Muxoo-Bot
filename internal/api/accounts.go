@@ -250,9 +250,11 @@ type OAuthHint struct {
 
 // StartOAuth 发起设备授权：请求上游签发 state，返回官方授权页地址（authUrl）。
 // 用户在浏览器完成登录后，前端轮询 PollOAuth 检测结果并自动落盘凭证。
+// region="workbuddy" 是「官方客户端」通道（workbuddy.cn 域，5.13.1+ 客户端登录域），
+// 签发的凭证只保存为客户端切换用的 wbcreds，不进入网关账号池。
 func (a *AccountsAPI) StartOAuth(ctx context.Context, region string) (*OAuthHint, error) {
 	realm := region
-	if realm != "cn" && realm != "global" {
+	if realm != "cn" && realm != "global" && realm != "workbuddy" {
 		realm = "cn"
 	}
 	state, authURL, err := core.OAuthStart(realm)
@@ -262,10 +264,16 @@ func (a *AccountsAPI) StartOAuth(ctx context.Context, region string) (*OAuthHint
 	a.mu.Lock()
 	a.logins[region] = &oauthSession{Realm: realm, State: state, AuthURL: authURL, StartedAt: time.Now()}
 	a.mu.Unlock()
+	note := "用手机扫弹窗内二维码（或在浏览器打开链接）完成官方登录后，凭证会自动落盘并加入账号池。"
+	if realm == "workbuddy" {
+		note = "用手机扫弹窗内二维码完成官方授权后，会保存该账号的【官方客户端登录凭证】" +
+			"（workbuddy.cn 域，用于一键切换 WorkBuddy 5.13+ 客户端登录账号，不会覆盖账号池凭证）。" +
+			"请用要切换的那个账号扫码（与账号池里的账号一致）。"
+	}
 	return &OAuthHint{
 		URL:     authURL,
 		AuthDir: a.service.AuthDir(),
-		Note:    "用手机扫弹窗内二维码（或在浏览器打开链接）完成官方登录后，凭证会自动落盘并加入账号池。",
+		Note:    note,
 	}, nil
 }
 
@@ -305,6 +313,22 @@ func (a *AccountsAPI) PollOAuth(ctx context.Context, region string, globalRegion
 	}
 	if poll.Pending {
 		return &OAuthPollResult{Status: "pending"}, nil
+	}
+
+	// 官方客户端通道（workbuddy.cn 域）：只保存为客户端切号用的 wbcreds，不进入网关账号池
+	if sess.Realm == "workbuddy" {
+		existed := a.service.HasWorkBuddyClientCred(poll.Cred.UID)
+		if err := a.service.SaveWorkBuddyClientCred(poll.Cred, poll.Nickname); err != nil {
+			return nil, fmt.Errorf("保存官方客户端凭证失败: %w", err)
+		}
+		a.mu.Lock()
+		delete(a.logins, region)
+		a.mu.Unlock()
+		return &OAuthPollResult{
+			Status: "success", UID: poll.Cred.UID, Nickname: poll.Nickname,
+			Realm: "workbuddy", Updated: existed,
+			Note: "已保存官方客户端登录凭证，之后在账号页切到该账号即可直接登录官方客户端",
+		}, nil
 	}
 
 	// 国际版：地区注册 + trial（失败不阻断落盘，原因写进 Note）
@@ -380,13 +404,13 @@ func (a *AccountsAPI) OpenLoginWindow(ctx context.Context, region string) error 
 		}
 	}
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name:    "oauth-login",
-		Title:   title,
-		Width:   440,
-		Height:  660,
-		MinWidth: 360,
+		Name:      "oauth-login",
+		Title:     title,
+		Width:     440,
+		Height:    660,
+		MinWidth:  360,
 		MinHeight: 480,
-		URL:     sess.AuthURL,
+		URL:       sess.AuthURL,
 	})
 	return nil
 }

@@ -467,19 +467,31 @@ func (s *Service) clientSwitchAccount(uid string, selected map[string]bool) erro
 
 	// 0. 决定本次写入的凭证来源（优先级从高到低）：
 	//   a) 目标账号 == 官方当前账号：直接用官方登录位，不刷新不重写；
-	//   b) 目标账号有「官方登录快照」（之前离开官方客户端时保存的原文，令牌是官方登录域
-	//      最新一代）：直接写回快照，完全不动账号池凭证；
-	//   c) 账号池凭证：仅当它的登录域与官方客户端当前登录域一致时才可用（旧版客户端）；
-	//      域不一致直接拒绝——WorkBuddy 5.13+ 已改用 workbuddy.cn 域，池里的旧域令牌
-	//      写进去会先显示登录成功、约 30 秒后被客户端自动注销，还会因 RT 复用把池凭证一并作废。
+	//   b) 目标账号有「官方登录快照」（最后一次离开官方客户端时保存的原文，令牌是官方登录域
+	//      当前一代）：直接写回快照，完全不动账号池凭证；
+	//   c) 目标账号有「官方客户端域凭证」（wbcreds/<uid>.json，由 Muxoo 的「官方客户端」扫码通道
+	//      在 workbuddy.cn 域签发）：用它构造登录位。快照因官方客户端后续刷新而失效时自动回退到它；
+	//   d) 账号池凭证：仅当它的登录域与官方客户端当前登录域一致时才可用（旧版客户端 5.13.0-）；
+	//      域不一致直接拒绝——WorkBuddy 5.13+ 已改用 workbuddy.cn 域，池里的旧域令牌写进去会
+	//      先显示登录成功、约 30 秒后被客户端自动注销，还会因 RT 复用把池凭证一并作废。
 	var cred *UpstreamCred
 	var snapshotPayload []byte // 非空 = 直接写回该账号的官方登录快照原文
+	credSource := ""
 	if sameAccount {
 		switchStep("refresh", "目标账号已是官方客户端当前登录账号，跳过凭证刷新与登录位重写")
 	} else if raw, ok := s.loadOfficialSessionSnapshot(uid); ok {
 		snapshotPayload = raw
+		credSource = "snapshot"
 		switchLog(logDir, "cred source=snapshot target=%s bytes=%d", uid, len(raw))
 		switchStep("refresh", "使用该账号上次离开官方客户端时保存的登录快照（无需刷新账号池凭证）")
+	} else if wb, _, werr := s.LoadWorkBuddyClientCred(uid); werr == nil && wb != nil {
+		if wb.UID != "" && wb.UID != uid {
+			return fmt.Errorf("官方客户端授权凭证属于账号 %s，与目标账号 %s 不一致，请重新扫码授权", wb.UID, uid)
+		}
+		cred = wb
+		credSource = "wbcreds"
+		switchLog(logDir, "cred source=wbcreds target=%s domain=%s expiresAt=%d", uid, wb.Domain, wb.ExpiresAtUnix)
+		switchStep("refresh", "使用该账号的官方客户端授权凭证（workbuddy.cn 域）")
 	} else {
 		switchStep("refresh", "刷新账号凭证（写入前先续期，拿到未被客户端侧轮换作废的最新令牌）")
 		cred, err = LoadUpstreamCred(s.AuthDir(), acc.Credential)
@@ -487,10 +499,10 @@ func (s *Service) clientSwitchAccount(uid string, selected map[string]bool) erro
 			return fmt.Errorf("读取账号凭证失败: %w", err)
 		}
 		if cred.Domain != "" && authDomain != "" && !strings.EqualFold(cred.Domain, authDomain) {
-			switchLog(logDir, "reject realm mismatch target=%s credDomain=%s officialDomain=%s", uid, cred.Domain, authDomain)
-			return fmt.Errorf("账号 %s 的账号池凭证属于 %s 登录域，而官方客户端当前使用 %s 登录域（WorkBuddy 5.13+ 已改用新登录域），"+
-				"直接写入会被客户端自动注销并连带作废账号池凭证。请先在官方客户端手动登录一次该账号（Muxoo-Bot 会自动留存它的登录快照，"+
-				"之后即可一键切换）；账号池凭证请在 Muxoo-Bot 重新扫码授权恢复", acc.Nickname, cred.Domain, authDomain)
+			switchLog(logDir, "reject realm mismatch target=%s credDomain=%s officialDomain=%s wbcreds=false snapshot=false", uid, cred.Domain, authDomain)
+			return fmt.Errorf("账号 %s 还没有可用的官方客户端登录凭证：账号池凭证属于 %s 登录域，而官方客户端使用 %s 登录域（WorkBuddy 5.13+ 已改用新域）。"+
+				"请在 Muxoo-Bot 账号页点【接入账号】→【官方客户端（WorkBuddy 5.13+）】，用该账号扫码授权一次后再切换"+
+				"（账号池凭证如已失效，请在【接入账号】→【国内版】另行重新扫码授权）", acc.Nickname, cred.Domain, authDomain)
 		}
 		if fresh, rerr := s.gateway.up.refreshToken(cred); rerr == nil {
 			if serr := SaveUpstreamCred(s.AuthDir(), acc.Credential, fresh); serr != nil {
@@ -591,15 +603,8 @@ func (s *Service) clientSwitchAccount(uid string, selected map[string]bool) erro
 				return fmt.Errorf("构造官方登录文件失败: %w", err)
 			}
 		}
-		tmp := pre.OfficialAuthFile + ".tmp"
-		if err := os.MkdirAll(filepath.Dir(pre.OfficialAuthFile), 0o700); err != nil {
-			return fmt.Errorf("创建登录目录失败: %w", err)
-		}
-		if err := os.WriteFile(tmp, payload, 0o600); err != nil {
-			return fmt.Errorf("写入登录文件失败: %w", err)
-		}
-		if err := os.Rename(tmp, pre.OfficialAuthFile); err != nil {
-			return fmt.Errorf("替换登录文件失败: %w", err)
+		if err := writeOfficialAuthFile(pre.OfficialAuthFile, payload); err != nil {
+			return err
 		}
 	}
 
@@ -657,20 +662,101 @@ func (s *Service) clientSwitchAccount(uid string, selected map[string]bool) erro
 	// clean() 写登标记并删登录文件，表现为「设置客户端登录 → 失效」。
 	switchStep("verify", "确认客户端登录态")
 	if err := verifyClientSession(pre.OfficialAuthFile, uid, clientVerifyWaitAfterStart); err != nil {
+		// 快照写回失败（快照里的令牌在官方客户端后续刷新中被轮换，或用户在官方客户端手动
+		// 登录过其他账号，旧会话已被服务端撤销）：若该账号有「官方客户端域凭证」，
+		// 自动改用它重试一次，避免用户再手动操作一遍。
+		if credSource == "snapshot" {
+			if wb, _, werr := s.LoadWorkBuddyClientCred(uid); werr == nil && wb != nil {
+				switchStep("verify", "登录快照已失效，改用该账号的官方客户端授权凭证重试")
+				switchLog(logDir, "snapshot rejected, retry wbcreds target=%s", uid)
+				if retryErr := s.retrySwitchWithWorkBuddyCred(pre, acc, uid); retryErr == nil {
+					return nil
+				} else {
+					switchLog(logDir, "wbcreds retry failed target=%s err=%v", uid, retryErr)
+					err = fmt.Errorf("%w；改用官方客户端授权凭证重试也失败：%v", err, retryErr)
+				}
+			}
+		}
 		// 回滚：客户端拒绝了写入的凭证并 clean()（删登录文件 + 写登出标记），若把客户端
 		// 留在登出态，用户下次打开就是未登录，且此时登录位已无可再备份的内容。恢复切换前
 		// 的备份（客户端自己刷新过的最新一代令牌）并清掉登出标记，重启后即回到切换前登录。
 		switchStep("verify", "客户端拒绝了写入的凭证，正在回滚到切换前的登录（"+err.Error()+"）")
+		_ = stopOfficialClient(pre.ClientPath, pre.ClientPath)
 		if rberr := rollbackOfficialAuth(pre.OfficialAuthFile, backup); rberr != nil {
 			return fmt.Errorf("登录文件已写入，但客户端启动后仍未登录：%w；自动回滚失败（备份在 %s，可手工恢复）: %w",
 				err, s.clientSwitchBackupDir(), rberr)
 		}
 		_ = startOfficialClient(pre.ClientPath, s.GetConfig().Inject.Port)
-		return fmt.Errorf("登录文件已写入，但客户端启动后仍未登录：%w；已回滚到切换前状态并重启客户端（备份在 %s）",
-			err, s.clientSwitchBackupDir())
+		hint := ""
+		if credSource == "snapshot" || credSource == "wbcreds" {
+			hint = "；该账号的登录凭证已失效，请在 Muxoo-Bot 账号页点【接入账号】→【官方客户端（WorkBuddy 5.13+）】重新扫码授权该账号"
+		}
+		return fmt.Errorf("登录文件已写入，但客户端启动后仍未登录：%w；已回滚到切换前状态并重启客户端（备份在 %s）%s",
+			err, s.clientSwitchBackupDir(), hint)
+	}
+	// 切换成功：客户端此时可能已把登录位改写为它自己刷新后的最新一代（加密信封），
+	// 立即抓一份作为该账号的登录快照，供下次切回使用。
+	if raw, rerr := os.ReadFile(pre.OfficialAuthFile); rerr == nil && len(raw) > 0 {
+		s.saveOfficialSessionSnapshot(uid, raw)
+		switchLog(logDir, "snapshot post-success uid=%s bytes=%d source=%s", uid, len(raw), credSource)
 	}
 	switchStep("done", "切换完成，客户端已以 "+acc.Nickname+" 的身份登录")
-	s.Store().Audit("client.switch", uid, "official="+pre.OfficialAuthFile)
+	s.Store().Audit("client.switch", uid, "official="+pre.OfficialAuthFile+" source="+credSource)
+	return nil
+}
+
+// retrySwitchWithWorkBuddyCred 快照失效时的自动重试：用账号的官方客户端域凭证
+// （wbcreds，workbuddy.cn 域）重写登录位并重启客户端、确认登录成功。
+func (s *Service) retrySwitchWithWorkBuddyCred(pre *ClientSwitchPrecheck, acc Account, uid string) error {
+	wb, _, err := s.LoadWorkBuddyClientCred(uid)
+	if err != nil || wb == nil {
+		return fmt.Errorf("读取官方客户端授权凭证失败: %v", err)
+	}
+	if wb.UID != "" && wb.UID != uid {
+		return fmt.Errorf("官方客户端授权凭证属于账号 %s，与目标账号不一致", wb.UID)
+	}
+	// 客户端此时可能仍在运行（登录失败后写登出标记），先彻底停掉再重写登录位
+	_ = stopOfficialClient(pre.ClientPath, pre.ClientPath)
+	time.Sleep(1200 * time.Millisecond)
+	payload, err := buildOfficialAuthFile(wb, acc.Nickname)
+	if err != nil {
+		return fmt.Errorf("构造官方登录文件失败: %w", err)
+	}
+	if err := writeOfficialAuthFile(pre.OfficialAuthFile, payload); err != nil {
+		return err
+	}
+	if err := clearLogoutMarker(pre.OfficialAuthFile); err != nil {
+		return fmt.Errorf("清理登录登出标记失败: %w", err)
+	}
+	if err := startOfficialClient(pre.ClientPath, s.GetConfig().Inject.Port); err != nil {
+		return fmt.Errorf("启动客户端失败: %w", err)
+	}
+	if err := verifyClientSession(pre.OfficialAuthFile, uid, clientVerifyWaitAfterStart); err != nil {
+		return err
+	}
+	if raw, rerr := os.ReadFile(pre.OfficialAuthFile); rerr == nil && len(raw) > 0 {
+		s.saveOfficialSessionSnapshot(uid, raw)
+	}
+	EmitEvent(EventClientSwitch, map[string]any{
+		"step": "done", "uid": uid,
+		"message": "切换完成（使用官方客户端授权凭证），客户端已以 " + acc.Nickname + " 的身份登录",
+	})
+	s.Store().Audit("client.switch", uid, "official="+pre.OfficialAuthFile+" source=wbcreds-retry")
+	return nil
+}
+
+// writeOfficialAuthFile 原子写入官方登录位（临时文件 + rename）。
+func writeOfficialAuthFile(path string, payload []byte) error {
+	tmp := path + ".tmp"
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("创建登录目录失败: %w", err)
+	}
+	if err := os.WriteFile(tmp, payload, 0o600); err != nil {
+		return fmt.Errorf("写入登录文件失败: %w", err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return fmt.Errorf("替换登录文件失败: %w", err)
+	}
 	return nil
 }
 

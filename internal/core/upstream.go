@@ -41,13 +41,14 @@ type upstreamClient struct {
 }
 
 const (
-	upstreamChatPath    = "/v2/chat/completions"
-	upstreamRefreshPath = "/v2/plugin/auth/token/refresh"
-	upstreamCheckinPath = "/v2/billing/meter/daily-checkin"
-	defaultClientVer    = "5.5.4"
-	defaultCliVer       = "2.137.1"
-	originRefererCN     = "https://www.codebuddy.cn"
-	originRefererGlobal = "https://www.workbuddy.ai"
+	upstreamChatPath       = "/v2/chat/completions"
+	upstreamRefreshPath    = "/v2/plugin/auth/token/refresh"
+	upstreamCheckinPath    = "/v2/billing/meter/daily-checkin"
+	defaultClientVer       = "5.5.4"
+	defaultCliVer          = "2.137.1"
+	originRefererCN        = "https://www.codebuddy.cn"
+	originRefererGlobal    = "https://www.workbuddy.ai"
+	originRefererWorkBuddy = "https://www.workbuddy.cn"
 )
 
 func newUpstreamClient() *upstreamClient {
@@ -115,8 +116,12 @@ func LoadUpstreamCred(dir, file string) (*UpstreamCred, error) {
 }
 
 func (c *upstreamClient) chatBase(realm string) string {
-	if realm == "global" {
+	switch realm {
+	case "global":
 		return c.baseGlobal
+	case "workbuddy":
+		// WorkBuddy 5.13.1+ 官方客户端登录域（workbuddy.cn），与账号池 CN 的 codebuddy.cn 域不同
+		return originRefererWorkBuddy
 	}
 	return c.baseCN
 }
@@ -266,6 +271,9 @@ func (c *upstreamClient) setChatHeaders(req *http.Request, cred *UpstreamCred) {
 	platform, lang := "WorkBuddy", "zh-CN"
 	if global {
 		origin, platform, lang = originRefererGlobal, "WorkBuddy AI", "en-US"
+	}
+	if cred.Realm == "workbuddy" {
+		origin = originRefererWorkBuddy
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
@@ -976,9 +984,9 @@ func (c *upstreamClient) growthJSON(cred *UpstreamCred, method, path string, bod
 
 // setBillingHeaders billing/growth 域请求头（对齐 BillingHeaders 的桌面端指纹子集）。
 // 设备指纹头与 chat 链路同源：X-Machine-ID / X-Session-ID 按 UID 稳定派生
-//（deriveAccountStableID），签到 / 余额 / 成长任务等 billing 域请求同样呈现
+// （deriveAccountStableID），签到 / 余额 / 成长任务等 billing 域请求同样呈现
 // 「同一账号固定同一台设备」的形态，避免多账号在上游侧因指纹特征缺失而被关联风控
-//（对齐 workbuddy2api-hub wb_fingerprint 的统一派生设计）。
+// （对齐 workbuddy2api-hub wb_fingerprint 的统一派生设计）。
 func (c *upstreamClient) setBillingHeaders(req *http.Request, cred *UpstreamCred) {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")

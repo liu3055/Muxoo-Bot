@@ -61,6 +61,15 @@
   credentials that are guaranteed to be rejected
 - Key switch steps are appended to `~/.buddybot/clientswitch/switch.log` (precheck, process stop,
   snapshot, cloned session counts) for easier diagnosis
+- **New "official client" QR channel**: WorkBuddy 5.13+ signs in on the `www.workbuddy.cn` realm, so the
+  pooled `codebuddy.cn` credentials cannot be used for the desktop client. Pick "Official client" under
+  "Add account" and scan once with that account; a separate workbuddy.cn credential is stored in
+  `~/.buddybot/wbcreds/<uid>.json` (never overwrites the pooled account)
+- **Automatic fallback when a snapshot has expired**: the client rotates its refresh token while running,
+  so an old snapshot is rejected (manually logging into another account in the client also revokes the old
+  session). When restoring a snapshot fails, the switch now retries once with the official-client
+  credential; every successful switch stores a fresh snapshot; when neither exists, the error tells you to
+  scan that account under "Add account -> Official client"
 
 ### v1.0.20
 

@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -40,10 +41,14 @@ func OAuthPoll(realm, state string) (*LoginPoll, error) {
 }
 
 // setLoginHeaders 登录域请求头（对齐 cmd/login commonHeaders）。
+// realm=workbuddy 走 WorkBuddy 5.13.1+ 官方客户端登录域 www.workbuddy.cn（DESKTOP 平台）。
 func (c *upstreamClient) setLoginHeaders(req *http.Request, realm string) {
 	origin := originRefererCN
-	if realm == "global" {
+	switch realm {
+	case "global":
 		origin = originRefererGlobal
+	case "workbuddy":
+		origin = originRefererWorkBuddy
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/plain, */*")
@@ -55,8 +60,13 @@ func (c *upstreamClient) setLoginHeaders(req *http.Request, realm string) {
 
 // StartLogin 发起设备授权：返回 state（轮询凭据）与浏览器授权地址 authUrl。
 func (c *upstreamClient) StartLogin(realm string) (state, authURL string, err error) {
+	platform := "CLI"
+	if realm == "workbuddy" {
+		// 官方客户端域（5.13.1+）用桌面端平台值发起设备授权
+		platform = "DESKTOP"
+	}
 	req, err := http.NewRequest(http.MethodPost,
-		c.chatBase(realm)+loginStatePath+"?platform=CLI", bytes.NewReader([]byte("{}")))
+		c.chatBase(realm)+loginStatePath+"?platform="+platform, bytes.NewReader([]byte("{}")))
 	if err != nil {
 		return "", "", err
 	}
@@ -74,7 +84,7 @@ func (c *upstreamClient) StartLogin(realm string) (state, authURL string, err er
 	}
 	// 上游偶发缺 authUrl（尤其 global），此时用 base 兜底拼一个登录页（对齐 gui client）。
 	if st.AuthURL == "" {
-		st.AuthURL = c.chatBase(realm) + "/login?state=" + st.State + "&platform=CLI"
+		st.AuthURL = c.chatBase(realm) + "/login?state=" + st.State + "&platform=" + platform
 	}
 	return st.State, st.AuthURL, nil
 }
@@ -134,6 +144,9 @@ func (c *upstreamClient) PollLogin(realm, state string) (*LoginPoll, error) {
 		Domain:        tok.Domain,
 		EnterpriseID:  acct.EnterpriseID,
 		ExpiresAtUnix: time.Now().Unix() + tok.ExpiresIn,
+	}
+	if realm == "workbuddy" && strings.TrimSpace(cred.Domain) == "" {
+		cred.Domain = "www.workbuddy.cn"
 	}
 	cred.Realm = resolveRealm(realm, tok.Domain)
 	if cred.UID == "" {

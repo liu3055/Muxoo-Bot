@@ -142,10 +142,10 @@ export const accountsApi = {
     native();
     return API.AccountsAPI.SetDisabled(uid, disabled);
   },
-  startOAuth(region: "cn" | "global"): Promise<OAuthHint> {
+  startOAuth(region: "cn" | "global" | "workbuddy"): Promise<OAuthHint> {
     return call(() => API.AccountsAPI.StartOAuth(region));
   },
-  pollOAuth(region: "cn" | "global", globalRegion = ""): Promise<OAuthPollResult> {
+  pollOAuth(region: "cn" | "global" | "workbuddy", globalRegion = ""): Promise<OAuthPollResult> {
     return call(() => API.AccountsAPI.PollOAuth(region, globalRegion));
   },
   focusMainWindow(): Promise<void> {
