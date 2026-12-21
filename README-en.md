@@ -8,29 +8,71 @@
 
 > Aggregate multiple official accounts into a local account pool and serve them through a unified gateway at `/v1/chat/completions`. Account rotation, credential keep-alive, and daily credit check-ins are fully automated.
 
-**Tech Stack**: Wails v3 (beta.23) + Go 1.22+ · React 18 + TypeScript + Vite · Zustand · Design system in `../docs/UI-DESIGN.md`
+**Tech Stack**: Wails v3 (beta.23) + Go 1.25 · React 18 + TypeScript + Vite · Zustand
+
+**Current Version**: v1.0.20
+
+**Project**: <https://github.com/liu3055/Muxoo-Bot>
+
+**Downloads**: grab the latest build for your platform from the [Releases page](https://github.com/liu3055/Muxoo-Bot/releases/latest).
+
+> Muxoo-Bot is an independently maintained release: the in-app "Check for updates" only tracks this repository, so upstream releases never overwrite this build.
 
 [简体中文](README.md) | English
 
-### Support the Project
+---
 
-If Muxoo-Bot has been helpful, consider buying the author a coffee ☕
+## What's New
 
-<table>
-  <tr>
-    <td align="center"><img src="docs/微信赞赏码.jpg" width="220" alt="WeChat reward QR"/><br/><sub><b>微信赞赏码.jpg</b></sub></td>
-    <td align="center"><img src="docs/支付宝赞赏码.jpg" width="220" alt="Alipay reward QR"/><br/><sub><b>支付宝赞赏码.jpg</b></sub></td>
-  </tr>
-</table>
+### v1.0.20
 
+**Account switch: the session picker now matches the WorkBuddy sidebar**
 
-**Donor Wall** (thanks to every supporter)
+- The picker used to list every non-deleted row in the local session store for the account
+  (measured: 470 rows for a single account) while the WorkBuddy sidebar showed only 15.
+  The extra 455 were metadata-only shells — automation leftovers plus copies cloned by
+  earlier account switches — and they cannot be opened in WorkBuddy at all
+- The listing is now filtered to "has body + not archived + not deleted": **470 → 15**,
+  matching the sidebar one by one
+- Cloning skips sessions without a body file, so no more unopenable empty rows pile up
+  in the target account (the source of the runaway growth)
+- The session count in the pre-switch notice uses the same criteria (it previously
+  ignored `deleted_at` entirely and reported numbers in the tens of thousands)
 
-| Date       | Name     | Amount | Channel | Message                 |
-| ---------- | -------- | -----: | ------- | ----------------------- |
-| 2026-09-12 | 星河\_风 | ¥18.88 | WeChat  | Cat Travel is amazing 😄 |
-| 2026-09-15 | M\*\*o   |  ¥6.66 | Alipay  | Rock-solid gateway      |
-| 2026-09-18 | 阿哲     | ¥50.00 | WeChat  | Keep it up!             |
+**UI: the tray icon is finally our own**
+
+- The Windows system tray used Wails' default icon; it now uses the project's `appicon.png`
+- The PNG is embedded directly (Wails' `CreateSmallHIconFromImage` supports PNG natively),
+  so there is no separate `.ico` to keep in sync
+
+### v1.0.19
+
+**Account switch: copy only the sessions you pick**
+
+- Switching no longer clones the whole session library: a picker lists the available
+  sessions beforehand and only the checked ones are copied; checking none copies none
+- Session-library snapshots are pruned: only the 3 most recent are kept
+- New backend API `ClientSwitchAPI.SwitchWithSessions` plus the cloneable session list
+  (`Precheck.sessions`)
+
+**UI: a brand-new page header layer**
+
+- Every page now uses one "description + actions" card instead of the old
+  "description strip + floating right-aligned button row"
+- White wide sidebar + current page title in the top bar; the console became a gradient
+  hero card with colored stat cards and a trend chart
+
+**Actual bugs fixed**
+
+- The log page filter bar used `nowrap` + `overflow:hidden`, cropping options such as
+  "credit detail", "last 1 hour" and "2xx success" — it now wraps, every option is visible
+- The segmented control track was nearly the same color as the page background — it now
+  has a border and the selected item uses a white background with primary-colored text
+- The plugin center's rule text / command allowlist are now side by side
+- The "Update now" button changed from a pale purple pulsing glow to a solid primary
+  capsule with an up-arrow icon
+- The command palette (Ctrl/⌘+K) gained the missing agent integration, free quota,
+  plugin center, skills market and prompt library pages
 
 ---
 

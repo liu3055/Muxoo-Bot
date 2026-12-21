@@ -11,7 +11,7 @@ info:
   description: "WorkBuddy API 网关桌面管理端" # The application description
   copyright: "(c) 2026, WorkBuddy" # Copyright text
   comments: "Muxoo-Bot — WorkBuddy 账号池 / 密钥 / Token 消耗管理" # Comments
-  version: "1.0.19" # The application version
+  version: "1.0.20" # The application version
   # cfBundleIconName: "appicon" # The macOS icon name in Assets.car icon bundles (optional)
   #                               # Should match the name of your .icon file without the extension
   #                               # If not set and Assets.car exists, defaults to "appicon"
