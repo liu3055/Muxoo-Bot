@@ -1,10 +1,8 @@
 package main
 
-//go:embed frontend/public/appicon.ico
-var appiconICO []byte
-
 import (
 	"context"
+	_ "embed"
 	"fmt"
 	"os"
 	"runtime"
@@ -17,6 +15,13 @@ import (
 
 	"workbuddy-desktop/internal/core"
 )
+
+// 托盘图标：直接内嵌项目自己的 appicon.png。
+// Wails 的 CreateSmallHIconFromImage 原生支持 PNG 资源（Vista+），
+// 不必再转一份 .ico，省得两份文件走样。
+//
+//go:embed frontend/public/appicon.png
+var appiconPNG []byte
 
 // ============================================================
 // 系统托盘（DESIGN.md Task 3.4）
@@ -51,8 +56,8 @@ func setupTray(app *application.App, svc *core.Service, window application.Windo
 		// 模板图标：由系统按亮/暗色自动反色
 		t.bar.SetTemplateIcon(icons.SystrayMacTemplate)
 	case "windows":
-		// Windows 托盘图标使用嵌入的 appicon.ico
-		t.bar.SetIcon(appiconICO)
+		// Windows 托盘图标用项目自己的 appicon（原来用的是 Wails 默认图标）
+		t.bar.SetIcon(appiconPNG)
 	default:
 		t.bar.SetIcon(icons.SystrayLight)
 	}

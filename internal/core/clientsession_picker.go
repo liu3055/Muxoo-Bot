@@ -77,6 +77,10 @@ func (s *Service) ClientLocalSessions(uid string) []ClientSessionBrief {
 }
 
 // clientLocalSessionsAt 列出实现（数据根参数化，便于用临时目录做单测）。
+//
+// 口径与 WorkBuddy 侧边栏对齐：只列「有正文、未归档、未删除」的本地会话。
+// 库里那些只有元数据的空壳行（automation 归档残留 + 历史切号克隆出来的副本）
+// 不列——它们在 WorkBuddy 里打不开，复制过去也只是空行。
 func clientLocalSessionsAt(root, uid string) []ClientSessionBrief {
 	out := []ClientSessionBrief{}
 	if uid == "" {
@@ -112,6 +116,10 @@ func clientLocalSessionsAt(root, uid string) []ClientSessionBrief {
 	if columnExistsDB(db, "sessions", "deleted_at") {
 		q += " AND deleted_at IS NULL"
 	}
+	// 已归档的会话在 WorkBuddy 侧边栏不显示，勾选它们也复制不出内容
+	if columnExistsDB(db, "sessions", "status") {
+		q += " AND status != 'archived'"
+	}
 	q += " ORDER BY updated_at DESC"
 
 	rows, err := db.Query(q, uid)
@@ -132,6 +140,16 @@ func clientLocalSessionsAt(root, uid string) []ClientSessionBrief {
 			continue
 		}
 		sz, has := sizes[id]
+		// 只列真正有正文的会话。
+		//
+		// 本地库里堆积着大量「只有元数据、没有正文」的会话行：automation
+		// 跑完归档留下空壳，之前每次切号又把这些空壳克隆一份给目标账号，
+		// 于是越切越多（曾见过单账号 470 行、实际能打开的只有 15 条）。
+		// 这些会话 WorkBuddy 侧边栏不显示，复制过去也只是空行，
+		// 勾选它们既没用又会把目标账号的会话库继续撑大。
+		if !has {
+			continue
+		}
 		out = append(out, ClientSessionBrief{
 			ID:        id,
 			Title:     title.String, // title / cwd 在真实库里可能是 NULL

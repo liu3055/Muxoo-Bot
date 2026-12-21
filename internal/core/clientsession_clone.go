@@ -170,6 +170,10 @@ func cloneClientSessionsAt(root, backupDir, fromUID, toUID string, selected map[
 	if columnExistsDB(db, "sessions", "deleted_at") {
 		q += ` AND deleted_at IS NULL`
 	}
+	// 已归档的会话在 WorkBuddy 侧边栏不显示，克隆过去只是打不开的空行
+	if columnExistsDB(db, "sessions", "status") {
+		q += ` AND status != 'archived'`
+	}
 	rows, err := db.Query(q, fromUID)
 	if err != nil {
 		return 0, fmt.Errorf("查询待克隆会话失败: %w", err)
@@ -200,7 +204,11 @@ func cloneClientSessionsAt(root, backupDir, fromUID, toUID string, selected map[
 			continue
 		}
 		newCID := uuid.NewString() // 必须带连字符的 UUID：官方只认这个格式
-		copyProjectJSONL(root, it.id, newCID)
+		// 正文复制失败 = 源会话没有正文（只有元数据的空壳行）。
+		// 只复制元数据会在目标账号留下打不开的空行，越切越多 —— 直接跳过。
+		if !copyProjectJSONL(root, it.id, newCID) {
+			continue
+		}
 		ok, ierr := insertSessionClone(db, newCID, it.id, fromUID, toUID)
 		if ierr != nil {
 			return copied, fmt.Errorf("复制会话 %s 失败: %w", it.id, ierr)

@@ -228,8 +228,15 @@ func clientLocalSessionCountAt(dbPath, uid string) int {
 	}
 	defer db.Close()
 	var n int
-	if err := db.QueryRow(
-		`SELECT COUNT(*) FROM sessions WHERE user_id = ? AND transport = 'local'`, uid).Scan(&n); err != nil {
+	q := `SELECT COUNT(*) FROM sessions WHERE user_id = ? AND transport = 'local'`
+	if columnExistsDB(db, "sessions", "deleted_at") {
+		q += ` AND deleted_at IS NULL`
+	}
+	// 已归档的会话 WorkBuddy 侧边栏不显示，不算「可迁移的会话」
+	if columnExistsDB(db, "sessions", "status") {
+		q += ` AND status != 'archived'`
+	}
+	if err := db.QueryRow(q, uid).Scan(&n); err != nil {
 		return 0
 	}
 	return n
