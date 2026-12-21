@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -87,11 +89,26 @@ func findOfficialClient(explicit string) (bin string, appDir string, err error) 
 		if e != nil {
 			return "", "", e
 		}
-		candidates, _ := filepath.Glob(filepath.Join(local, "Programs", "WorkBuddy*", "WorkBuddy.exe"))
-		if len(candidates) == 0 {
-			return "", "", fmt.Errorf("未找到 WorkBuddy 客户端，可在设置中指定路径")
+		// 旧版安装器：%LocalAppData%\Programs\WorkBuddy*\WorkBuddy.exe
+		// 新版安装器：%ProgramFiles%\WorkBuddy\WorkBuddy.exe（启动器，真实进程在 versions\<ver>\WorkBuddy-app.exe）
+		var patterns []string
+		patterns = append(patterns,
+			filepath.Join(local, "Programs", "WorkBuddy*", "WorkBuddy.exe"),
+			filepath.Join(local, "Programs", "WorkBuddy*", "WorkBuddy-app.exe"),
+		)
+		if pf := strings.TrimSpace(os.Getenv("ProgramFiles")); pf != "" {
+			patterns = append(patterns,
+				filepath.Join(pf, "WorkBuddy", "WorkBuddy.exe"),
+				filepath.Join(pf, "WorkBuddy", "WorkBuddy-app.exe"),
+			)
 		}
-		return candidates[0], filepath.Dir(candidates[0]), nil
+		for _, pattern := range patterns {
+			matches, _ := filepath.Glob(pattern)
+			if len(matches) > 0 {
+				return matches[0], filepath.Dir(matches[0]), nil
+			}
+		}
+		return "", "", fmt.Errorf("未找到 WorkBuddy 客户端，可在设置中指定路径")
 	default:
 		return "", "", fmt.Errorf("当前平台（%s）暂不支持自动探测客户端，请手动指定", runtime.GOOS)
 	}
@@ -99,21 +116,21 @@ func findOfficialClient(explicit string) (bin string, appDir string, err error) 
 
 // ClientSwitchPrecheck 切换前检查结果（前端据此渲染确认信息）
 type ClientSwitchPrecheck struct {
-	UID              string `json:"uid"`
-	Nickname         string `json:"nickname"`
-	TargetRealm      string `json:"targetRealm"`
-	OfficialAuthFile string `json:"officialAuthFile"`
-	OfficialExists   bool   `json:"officialExists"`
-	OfficialRealm    string `json:"officialRealm"` // 当前官方登录区域（解析失败为空）
-	ClientFound      bool   `json:"clientFound"`
-	ClientPath       string `json:"clientPath"`
-	ClientRunning    bool   `json:"clientRunning"`
-	BackupDir        string `json:"backupDir"`
-	CurrentUID       string `json:"currentUid,omitempty"`    // 官方当前登录 uid（明文，取不到为空）
-	LogoutMarker     bool   `json:"logoutMarker"`            // 存在客户端登出标记（启动时会忽略登录文件）
-	LocalSessions    int    `json:"localSessions,omitempty"` // 当前账号可迁移的本地会话数
-	Sessions         []ClientSessionBrief `json:"sessions,omitempty"` // 当前账号可克隆的本地会话（供切号时勾选）
-	Warnings         string `json:"warnings,omitempty"`
+	UID              string               `json:"uid"`
+	Nickname         string               `json:"nickname"`
+	TargetRealm      string               `json:"targetRealm"`
+	OfficialAuthFile string               `json:"officialAuthFile"`
+	OfficialExists   bool                 `json:"officialExists"`
+	OfficialRealm    string               `json:"officialRealm"` // 当前官方登录区域（解析失败为空）
+	ClientFound      bool                 `json:"clientFound"`
+	ClientPath       string               `json:"clientPath"`
+	ClientRunning    bool                 `json:"clientRunning"`
+	BackupDir        string               `json:"backupDir"`
+	CurrentUID       string               `json:"currentUid,omitempty"`    // 官方当前登录 uid（明文，取不到为空）
+	LogoutMarker     bool                 `json:"logoutMarker"`            // 存在客户端登出标记（启动时会忽略登录文件）
+	LocalSessions    int                  `json:"localSessions,omitempty"` // 当前账号可迁移的本地会话数
+	Sessions         []ClientSessionBrief `json:"sessions,omitempty"`      // 当前账号可克隆的本地会话（供切号时勾选）
+	Warnings         string               `json:"warnings,omitempty"`
 }
 
 // ClientSwitchPrecheck 切换前检查：目标账号、官方登录位状态、客户端探测。
@@ -310,7 +327,7 @@ func (s *Service) clientSwitchAccount(uid string, selected map[string]bool) erro
 			st.NeedsRelogin = false
 		})
 	} else if isReloginRequired(rerr) {
-		return fmt.Errorf("账号 %s 的凭证已被轮换作废（refresh token 被服务端拒绝）：" +
+		return fmt.Errorf("账号 %s 的凭证已被轮换作废（refresh token 被服务端拒绝）："+
 			"该账号在官方客户端登录期间刷新过令牌，池内副本随之失效，请先在 Muxoo-Bot 重新扫码授权该账号", acc.Nickname)
 	} else {
 		// 网络等临时故障不阻断，按现有凭证继续（与旧行为一致）；若凭证确实已死，
@@ -565,21 +582,241 @@ func buildOfficialAuthFile(cred *UpstreamCred, nickname string) ([]byte, error) 
 	return json.MarshalIndent(sess, "", "  ")
 }
 
-// clientProcessRunning 探测官方客户端是否在运行（按二进制路径匹配）
+// ============================================================
+// 官方客户端进程识别 / 退出 / 启动
+//
+// Windows 新版客户端（5.13+）是「启动器 + 版本目录」布局：
+//   C:\Program Files\WorkBuddy\WorkBuddy.exe                     启动器（拉起真实进程后自己退出）
+//   C:\Program Files\WorkBuddy\versions\5.13.2\WorkBuddy-app.exe  真实 Electron 主进程（带 GPU/renderer 等子进程）
+// 只按配置路径的映像名查 tasklist、或按 $_.Path -eq 启动器 杀进程，只能看见启动器：
+// 真实进程检测不到 → 切号直接跳过「退出客户端」；即使执行也杀不掉 → 旧实例占着单实例锁，
+// 新启动被顶回，写入的凭证不生效（界面仍是原账号）。
+// 这里统一按「安装根目录 + 产品名前缀」识别整个进程族，并在退出后轮询确认真正退干净。
+// ============================================================
+
+type clientProcInfo struct {
+	PID  int    `json:"ProcessId"`
+	Path string `json:"ExecutablePath"`
+}
+
+// officialClientInstallRoot 从配置的可执行文件推导安装根目录。
+// <root>\WorkBuddy.exe 与 <root>\versions\<ver>\WorkBuddy-app.exe 都归到 <root>。
+func officialClientInstallRoot(bin string) string {
+	dir := filepath.Dir(filepath.Clean(bin))
+	if strings.EqualFold(filepath.Base(dir), "versions") {
+		return filepath.Dir(dir)
+	}
+	// <root>\versions\<ver>\WorkBuddy-app.exe：父目录是版本号，祖父目录才是 versions
+	if strings.EqualFold(filepath.Base(filepath.Dir(dir)), "versions") {
+		return filepath.Dir(filepath.Dir(dir))
+	}
+	return dir
+}
+
+// officialClientProductPrefix 产品前缀：WorkBuddy.exe / WorkBuddy-app.exe → workbuddy。
+func officialClientProductPrefix(bin string) string {
+	base := strings.ToLower(strings.TrimSuffix(filepath.Base(bin), filepath.Ext(bin)))
+	if i := strings.IndexByte(base, '-'); i > 0 {
+		base = base[:i]
+	}
+	return base
+}
+
+// windowsClientExeExcluded 同安装目录下不属于「界面客户端」的可执行文件（更新服务/卸载器等）。
+func windowsClientExeExcluded(lowerName string) bool {
+	for _, bad := range []string{"updateservice", "uninstall", "repair", "setup", "installer"} {
+		if strings.Contains(lowerName, bad) {
+			return true
+		}
+	}
+	return false
+}
+
+// isOfficialClientProcess 判断进程可执行路径是否属于官方客户端进程族：
+//   - 与配置路径完全一致；或
+//   - 在同一个安装根目录下、文件名以产品前缀开头、且不是更新服务/卸载器/修复工具。
+func isOfficialClientProcess(procPath, bin string) bool {
+	if strings.TrimSpace(procPath) == "" || strings.TrimSpace(bin) == "" {
+		return false
+	}
+	lp := strings.ToLower(filepath.Clean(procPath))
+	lb := strings.ToLower(filepath.Clean(bin))
+	if lp == lb {
+		return true
+	}
+	root := strings.ToLower(filepath.Clean(officialClientInstallRoot(bin)))
+	if !strings.HasPrefix(lp, root+string(filepath.Separator)) {
+		return false
+	}
+	name := strings.ToLower(filepath.Base(lp))
+	if !strings.HasSuffix(name, ".exe") || windowsClientExeExcluded(name) {
+		return false
+	}
+	prefix := officialClientProductPrefix(bin)
+	return prefix != "" && strings.HasPrefix(name, prefix)
+}
+
+// decodeWindowsProcessList 解析 PowerShell ConvertTo-Json 输出（数组 / 单对象 / 空）。
+func decodeWindowsProcessList(raw []byte) ([]clientProcInfo, error) {
+	s := strings.TrimSpace(strings.TrimPrefix(string(raw), "\ufeff"))
+	if s == "" {
+		return nil, nil
+	}
+	if strings.HasPrefix(s, "[") {
+		var arr []clientProcInfo
+		if err := json.Unmarshal([]byte(s), &arr); err != nil {
+			return nil, err
+		}
+		return arr, nil
+	}
+	var one clientProcInfo
+	if err := json.Unmarshal([]byte(s), &one); err != nil {
+		return nil, err
+	}
+	if one.PID == 0 && one.Path == "" {
+		return nil, nil
+	}
+	return []clientProcInfo{one}, nil
+}
+
+// windowsClientProcesses 枚举所有有可执行路径的进程（PowerShell CIM；强制 UTF-8 输出避免中文路径乱码）。
+func windowsClientProcesses() ([]clientProcInfo, error) {
+	script := `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $ErrorActionPreference='SilentlyContinue'; Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath } | Select-Object ProcessId,ExecutablePath | ConvertTo-Json -Compress`
+	out, err := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script).Output()
+	if err != nil {
+		return nil, err
+	}
+	return decodeWindowsProcessList(out)
+}
+
+// windowsOfficialClientPIDs 当前正在运行的官方客户端进程 PID（整族，含版本目录下的真实进程）。
+func windowsOfficialClientPIDs(bin string) ([]int, error) {
+	procs, err := windowsClientProcesses()
+	if err != nil {
+		return nil, err
+	}
+	var pids []int
+	for _, p := range procs {
+		if isOfficialClientProcess(p.Path, bin) {
+			pids = append(pids, p.PID)
+		}
+	}
+	return pids, nil
+}
+
+// compareClientVersion 比较 versions 目录名（a.b.c 形式）：逐段按数值比较，缺段补 0，非数字段按 0。
+func compareClientVersion(a, b string) int {
+	pa, pb := strings.Split(strings.TrimSpace(a), "."), strings.Split(strings.TrimSpace(b), ".")
+	n := len(pa)
+	if len(pb) > n {
+		n = len(pb)
+	}
+	for i := 0; i < n; i++ {
+		var x, y int
+		if i < len(pa) {
+			x, _ = strconv.Atoi(pa[i])
+		}
+		if i < len(pb) {
+			y, _ = strconv.Atoi(pb[i])
+		}
+		if x > y {
+			return 1
+		}
+		if x < y {
+			return -1
+		}
+	}
+	return 0
+}
+
+// resolveOfficialClientLaunchBin 返回实际应启动的可执行文件：
+// Windows 版本化布局下优先 <root>\versions\<最高版本>\WorkBuddy-app.exe（直接启动真实 Electron
+// 进程并带上 --remote-debugging-port；启动器只管转发参数，多一层且不方便确认是否真的拉起）。
+// 找不到版本目录时回退配置路径；其它平台原样返回。
+func resolveOfficialClientLaunchBin(bin string) string {
+	if runtime.GOOS != "windows" {
+		return bin
+	}
+	root := officialClientInstallRoot(bin)
+	prefix := officialClientProductPrefix(bin)
+	versDir := filepath.Join(root, "versions")
+	entries, err := os.ReadDir(versDir)
+	if err == nil {
+		type cand struct{ ver, path string }
+		var cands []cand
+		for _, e := range entries {
+			if !e.IsDir() {
+				continue
+			}
+			verDir := filepath.Join(versDir, e.Name())
+			files, ferr := os.ReadDir(verDir)
+			if ferr != nil {
+				continue
+			}
+			for _, f := range files {
+				if f.IsDir() {
+					continue
+				}
+				name := strings.ToLower(f.Name())
+				if !strings.HasSuffix(name, ".exe") || windowsClientExeExcluded(name) {
+					continue
+				}
+				if prefix == "" || !strings.HasPrefix(name, prefix) {
+					continue
+				}
+				cands = append(cands, cand{ver: e.Name(), path: filepath.Join(verDir, f.Name())})
+			}
+		}
+		if len(cands) > 0 {
+			sort.Slice(cands, func(i, j int) bool {
+				if c := compareClientVersion(cands[i].ver, cands[j].ver); c != 0 {
+					return c < 0
+				}
+				// 同版本优先 *-app.exe
+				ai := strings.Contains(strings.ToLower(cands[i].path), "-app.exe")
+				aj := strings.Contains(strings.ToLower(cands[j].path), "-app.exe")
+				return !ai && aj
+			})
+			return cands[len(cands)-1].path
+		}
+	}
+	// 兼容 <root>\WorkBuddy-app.exe 扁平布局
+	alt := filepath.Join(root, prefix+"-app.exe")
+	if st, serr := os.Stat(alt); serr == nil && !st.IsDir() {
+		return alt
+	}
+	return bin
+}
+
+// clientProcessRunning 探测官方客户端是否在运行（Windows 按整族进程路径匹配，其它平台 pgrep）。
 func clientProcessRunning(bin string) bool {
 	switch runtime.GOOS {
 	case "darwin", "linux":
 		out, err := exec.Command("pgrep", "-f", bin).Output()
 		return err == nil && len(strings.TrimSpace(string(out))) > 0
 	case "windows":
-		out, err := exec.Command("tasklist", "/FI", fmt.Sprintf("IMAGENAME eq %s", filepath.Base(bin)), "/FO", "CSV").Output()
-		return err == nil && strings.Contains(strings.ToLower(string(out)), strings.ToLower(filepath.Base(bin)))
+		if pids, err := windowsOfficialClientPIDs(bin); err == nil {
+			return len(pids) > 0
+		}
+		// PowerShell/CIM 不可用时的兜底：按映像名查 tasklist（启动器名 + 版本目录真实进程名）
+		names := []string{filepath.Base(bin)}
+		if app := filepath.Base(resolveOfficialClientLaunchBin(bin)); !strings.EqualFold(app, names[0]) {
+			names = append(names, app)
+		}
+		for _, n := range names {
+			out, err := exec.Command("tasklist", "/FI", "IMAGENAME eq "+n, "/FO", "CSV", "/NH").Output()
+			if err == nil && strings.Contains(strings.ToLower(string(out)), strings.ToLower(`"`+n+`"`)) {
+				return true
+			}
+		}
+		return false
 	}
 	return false
 }
 
 // stopOfficialClient 退出客户端：macOS 优雅退出（osascript quit）+ 路径精确 pkill 兜底；
-// Windows 按可执行路径精确结束（不按映像名，避免误伤其他 Electron 应用）。
+// Windows 按进程族精确结束（启动器 + versions 目录下的真实进程），并轮询确认全部退出，
+// 避免旧实例还活着占着单实例锁、把新启动顶回（表现为切号后仍是原账号）。
 func stopOfficialClient(bin, _ string) error {
 	switch runtime.GOOS {
 	case "darwin":
@@ -592,24 +829,47 @@ func stopOfficialClient(bin, _ string) error {
 		}
 		time.Sleep(2 * time.Second)
 		if clientProcessRunning(bin) {
-			_ = exec.Command("pkill", "-f", bin).Run()
+			_ = exec.Command("pkill", "-f", "--", bin).Run()
 			time.Sleep(1 * time.Second)
 		}
 		return nil
 	case "windows":
-		script := fmt.Sprintf(
-			`Get-Process | Where-Object { $_.Path -eq '%s' } | Stop-Process -Force`, bin)
-		return exec.Command("powershell", "-NoProfile", "-Command", script).Run()
+		pids, err := windowsOfficialClientPIDs(bin)
+		if err != nil {
+			return fmt.Errorf("枚举客户端进程失败: %w", err)
+		}
+		if len(pids) == 0 {
+			return nil
+		}
+		for _, pid := range pids {
+			// /T 连同该进程的子进程树一起结束；进程已退出时的报错忽略，后面统一轮询确认
+			_ = exec.Command("taskkill", "/F", "/T", "/PID", strconv.Itoa(pid)).Run()
+		}
+		deadline := time.Now().Add(10 * time.Second)
+		var remain []int
+		for {
+			remain, err = windowsOfficialClientPIDs(bin)
+			if err != nil {
+				return fmt.Errorf("确认客户端退出状态失败: %w", err)
+			}
+			if len(remain) == 0 {
+				return nil
+			}
+			if !time.Now().Before(deadline) {
+				return fmt.Errorf("客户端进程未能退出（残留 PID %v）", remain)
+			}
+			time.Sleep(400 * time.Millisecond)
+		}
 	default:
-		_ = exec.Command("pkill", "-f", bin).Run()
+		_ = exec.Command("pkill", "-f", "--", bin).Run()
 		return nil
 	}
 }
 
 // startOfficialClient 重新启动客户端。
-// cdpPort > 0 时带 --remote-debugging-port 启动（macOS 直接执行二进制以保证
-// 参数生效，对齐 WorkDaddy relaunch-with-cdp.sh）——否则切换后客户端以普通
-// 模式运行，下次注入又要强杀重启一次。
+// cdpPort > 0 时带 --remote-debugging-port 启动（保证参数真正生效，切换后客户端直接处于可注入态）。
+// Windows 版本化布局下直接启动 versions\<ver>\WorkBuddy-app.exe，不再经 cmd start 包一层启动器
+// （避免启动失败被吞、启动器参数转发行为差异）。
 func startOfficialClient(bin string, cdpPort int) error {
 	arg := ""
 	if cdpPort > 0 {
@@ -628,10 +888,19 @@ func startOfficialClient(bin string, cdpPort int) error {
 		app := filepath.Dir(filepath.Dir(bin)) // .app 目录
 		return exec.Command("open", app).Start()
 	case "windows":
+		launch := resolveOfficialClientLaunchBin(bin)
+		var cmd *exec.Cmd
 		if arg != "" {
-			return exec.Command("cmd", "/c", "start", "", bin, arg).Start()
+			cmd = exec.Command(launch, arg)
+		} else {
+			cmd = exec.Command(launch)
 		}
-		return exec.Command("cmd", "/c", "start", "", bin).Start()
+		cmd.Dir = filepath.Dir(launch)
+		if err := cmd.Start(); err != nil {
+			return err
+		}
+		go func() { _ = cmd.Process.Release() }()
+		return nil
 	default:
 		if arg != "" {
 			return exec.Command(bin, arg).Start()

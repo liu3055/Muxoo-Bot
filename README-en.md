@@ -10,7 +10,7 @@
 
 **Tech Stack**: Wails v3 (beta.23) + Go 1.25 · React 18 + TypeScript + Vite · Zustand
 
-**Current Version**: v1.0.20
+**Current Version**: v1.0.21
 
 **Project**: <https://github.com/liu3055/Muxoo-Bot>
 
@@ -23,6 +23,22 @@
 ---
 
 ## What's New
+
+### v1.0.21
+
+**Fix: "Use as client login" sometimes did nothing (client stayed open, or reopened on the old account)**
+
+- Newer Windows builds (5.13+) actually run `versions\<ver>\WorkBuddy-app.exe` plus helper
+  processes; `Program Files\WorkBuddy\WorkBuddy.exe` is only a launcher that exits right away
+- The old code looked up the configured path's image name via `tasklist`, never saw the real
+  process, and skipped "exit client"; the old stop command also matched only the launcher path
+- The old client therefore kept the single-instance lock and stayed on the old account, the
+  newly written credentials never took effect, and reopening brought the old session back
+- The whole client process family is now matched by install root + product name: precheck
+  detects a running client, stop terminates every related process and waits until they are
+  really gone before writing credentials, and start launches `WorkBuddy-app.exe` from the
+  versioned directory directly with `--remote-debugging-port=<port>`
+- Auto-discovery now also covers the `Program Files\WorkBuddy` install layout
 
 ### v1.0.20
 
