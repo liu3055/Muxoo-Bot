@@ -39,6 +39,17 @@
   really gone before writing credentials, and start launches `WorkBuddy-app.exe` from the
   versioned directory directly with `--remote-debugging-port=<port>`
 - Auto-discovery now also covers the `Program Files\WorkBuddy` install layout
+- **Auth storage path aligned with 5.13.1+**: WorkBuddy moved its auth file from
+  `%LOCALAPPDATA%\CodeBuddyExtension\Data\Public\auth\` to `~\.workbuddy\auth\workbuddy-desktop.info`;
+  the old code kept writing to the legacy path, which the client no longer reads. The new path is
+  chosen from the official `.migrated` marker (older clients still fall back to the legacy path)
+- Before switching away, the current account's raw official auth file is snapshotted per account;
+  when switching back later and the pooled refresh token has been rotated away, the snapshot is
+  written back directly instead of failing
+- Switching to the account the official client is already logged in as no longer refreshes or
+  rewrites the auth file; the client is simply restarted
+- When the server rejects a refresh token, the account is immediately marked "Re-login required"
+  and the list refreshes (previously the list kept showing Online until you tried to switch)
 
 ### v1.0.20
 

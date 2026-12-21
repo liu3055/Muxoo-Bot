@@ -35,6 +35,14 @@
   退出时结束全部相关进程并轮询确认退干净后再写凭证；重启直接拉起版本目录下的
   `WorkBuddy-app.exe --remote-debugging-port=<端口>`，不再经 `cmd start` 包一层启动器
 - 同时补齐 `Program Files\WorkBuddy` 新版安装目录的自动探测
+- **登录位路径对齐 5.13.1+**：官方已把登录位从 `%LOCALAPPDATA%\CodeBuddyExtension\Data\Public\auth\`
+  迁到 `~\.workbuddy\auth\workbuddy-desktop.info`；旧实现一直写旧位置，官方根本不读。
+  现在按官方迁移标记（`.migrated`）自动选用新路径，旧客户端仍回退旧路径
+- 切走前把当前账号的官方登录位原文按账号存一份快照；之后切回该账号时若池内 refresh token
+  已被轮换作废，直接用快照写回登录位（不再直接报错）
+- 目标账号就是官方当前已登录账号时，不再刷新/重写登录文件，直接重启客户端即可
+- refresh token 被服务端拒绝时立即把该账号标记为「需重新登录」并刷新列表状态
+  （此前只在切号报错，列表里仍显示「在线」）
 
 ### v1.0.20
 

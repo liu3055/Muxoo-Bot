@@ -43,8 +43,33 @@ const EventClientSwitch = "clientswitch:progress"
 // 「假成功」：客户端稍后拒绝凭证并 clean()（写登标记 + 删登录文件）→ 登录随之失效。
 const clientVerifyWaitAfterStart = 90 * time.Second
 
-// OfficialClientAuthFile 官方客户端固定登录位路径（官方唯一实际读取的文件）。
+// OfficialClientAuthFile 官方客户端当前实际读写的登录位路径。
+//
+// WorkBuddy 5.13.1+ 把登录位从「扩展数据目录/Data/Public/auth」迁移到了
+// 「共享配置目录/auth」：<家目录>\.workbuddy\auth\workbuddy-desktop.info
+// （可用 WORKBUDDY_CONFIG_DIR 覆盖）。迁移完成后旧位置的文件不再被读取——
+// 旧实现一直写旧位置，导致切换后官方客户端仍然读它自己的新登录位（表现为原账号）。
+// 判定口径对齐官方 resolveAuthFileForSyncRead：新位置有文件/登出标记、存在迁移标记
+// （<新路径>.migrated）或旧位置不存在时用新位置，否则回退旧位置（兼容 5.13.0 及更早）。
 func OfficialClientAuthFile() (string, error) {
+	configRoot := strings.TrimSpace(os.Getenv("WORKBUDDY_CONFIG_DIR"))
+	if configRoot == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		configRoot = filepath.Join(home, ".workbuddy")
+	}
+	newPath := filepath.Join(configRoot, "auth", "workbuddy-desktop.info")
+	legacy, err := legacyOfficialClientAuthFile()
+	if err != nil {
+		return newPath, nil
+	}
+	return resolveOfficialAuthFilePath(newPath, legacy), nil
+}
+
+// legacyOfficialClientAuthFile 5.13.0 及更早版本的登录位（扩展数据目录/Data/Public/auth）。
+func legacyOfficialClientAuthFile() (string, error) {
 	switch runtime.GOOS {
 	case "darwin":
 		home, err := os.UserHomeDir()
@@ -58,7 +83,6 @@ func OfficialClientAuthFile() (string, error) {
 		if err != nil {
 			return "", err
 		}
-		// Windows 官方客户端登录位（社区工具实测路径；未经真机验证，如不一致请反馈）
 		return filepath.Join(local, "CodeBuddyExtension", "Data", "Public", "auth", "workbuddy-desktop.info"), nil
 	default:
 		home, err := os.UserHomeDir()
@@ -67,6 +91,17 @@ func OfficialClientAuthFile() (string, error) {
 		}
 		return filepath.Join(home, ".config", "CodeBuddyExtension", "Data", "Public", "auth", "workbuddy-desktop.info"), nil
 	}
+}
+
+// resolveOfficialAuthFilePath 判定新版（<配置目录>/auth）还是旧版登录位生效。
+func resolveOfficialAuthFilePath(newPath, legacy string) string {
+	hasState := func(p string) bool {
+		return fileExists(p) || fileExists(p+".logged-out")
+	}
+	if hasState(newPath) || fileExists(newPath+".migrated") || !hasState(legacy) {
+		return newPath
+	}
+	return legacy
 }
 
 // findOfficialClient 探测官方客户端（显式路径优先；macOS 扫描 /Applications）。
@@ -201,6 +236,62 @@ func (s *Service) clientSwitchBackupDir() string {
 	return filepath.Join(filepath.Dir(s.ConfigPath()), "clientswitch")
 }
 
+// ---------- 账号级官方登录快照（离开官方客户端时保存，用于切回时兜底） ----------
+//
+// 官方客户端以账号 A 登录期间会持续刷新 A 的令牌，只写回它自己的登录位（加密信封）；
+// 账号池里 A 的副本从此落后一代，等到之后再切回 A 时 refresh token 已被服务端轮换作废。
+// 因此在切走之前（客户端退出后）把当前登录位原文按 uid 存一份快照：
+// 之后切回 A 时若池内刷新被拒，直接把这份官方原文写回登录位即可（令牌仍是官方加密格式，
+// 只有官方客户端自己能解密，Muxoo-Bot 不做解密）。
+func isSafeSnapshotUID(uid string) bool {
+	if uid == "" || len(uid) > 128 {
+		return false
+	}
+	for _, r := range uid {
+		if r == '-' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func (s *Service) officialSessionSnapshotPath(uid string) string {
+	return filepath.Join(s.clientSwitchBackupDir(), "sessions", uid+".info")
+}
+
+func (s *Service) saveOfficialSessionSnapshot(uid string, raw []byte) {
+	if !isSafeSnapshotUID(uid) || len(raw) == 0 {
+		return
+	}
+	p := s.officialSessionSnapshotPath(uid)
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return
+	}
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return
+	}
+	if err := os.Rename(tmp, p); err != nil {
+		_ = os.Remove(tmp)
+	}
+}
+
+func (s *Service) loadOfficialSessionSnapshot(uid string) ([]byte, bool) {
+	if !isSafeSnapshotUID(uid) {
+		return nil, false
+	}
+	raw, err := os.ReadFile(s.officialSessionSnapshotPath(uid))
+	if err != nil || len(raw) == 0 {
+		return nil, false
+	}
+	// 防串号：快照里记录的账号 uid 必须就是目标账号
+	if clientSessionUID(raw) != uid {
+		return nil, false
+	}
+	return raw, true
+}
+
 // officialAuthLogoutMarker 客户端登出标记路径（官方 asar：getLogoutMarkerPath = `${authFile}.logged-out`）。
 // 客户端退出登录时写入，启动恢复时存在即忽略登录位文件。
 func officialAuthLogoutMarker(authFile string) string {
@@ -307,32 +398,57 @@ func (s *Service) clientSwitchAccount(uid string, selected map[string]bool) erro
 		EmitEvent(EventClientSwitch, map[string]any{"step": step, "uid": uid, "message": message})
 	}
 
+	// 目标账号 == 官方登录位当前账号：不需要刷新池凭证、也不需要重写登录文件
+	// （官方登录位里的令牌才是该账号最新一代；用池里的旧副本重写反而会把它降级）。
+	// 只需确保客户端以该账号重启即可——否则「已经是这个账号」也会因池副本失效而报错。
+	sameAccount := pre.CurrentUID != "" && pre.CurrentUID == uid
+
 	// 0. 强制续期（动客户端之前）：官方客户端以某账号登录期间会自行刷新该账号令牌，新令牌
 	// 只写进它自己的加密登录文件；服务端一刷新，旧一代 token 立即作废，池内副本从此落后
 	// 一代（本地 expiresAt 是「假时钟」，看着没过期其实已被吊销）。不先续期就把池凭证写给
 	// 客户端，客户端启动刷新必 401 → clean() 删登录文件 + 写登出标记，切换必败。
-	// refresh token 被服务端明确拒绝时直接终止：此时客户端、登录位都还没被动过。
-	switchStep("refresh", "刷新账号凭证（写入前先续期，拿到未被客户端侧轮换作废的最新令牌）")
-	cred, err := LoadUpstreamCred(s.AuthDir(), acc.Credential)
-	if err != nil {
-		return fmt.Errorf("读取账号凭证失败: %w", err)
-	}
-	if fresh, rerr := s.gateway.up.refreshToken(cred); rerr == nil {
-		if serr := SaveUpstreamCred(s.AuthDir(), acc.Credential, fresh); serr != nil {
-			return fmt.Errorf("续期后的凭证写回失败: %w", serr)
-		}
-		cred = fresh
-		s.Store().MutateAccountState(uid, func(st *AccountState) {
-			st.LastActivity = Now()
-			st.NeedsRelogin = false
-		})
-	} else if isReloginRequired(rerr) {
-		return fmt.Errorf("账号 %s 的凭证已被轮换作废（refresh token 被服务端拒绝）："+
-			"该账号在官方客户端登录期间刷新过令牌，池内副本随之失效，请先在 Muxoo-Bot 重新扫码授权该账号", acc.Nickname)
+	//
+	// refresh token 被服务端明确拒绝时：
+	//   - 若该账号之前离开官方客户端时留过登录快照（原文含官方最新令牌），改用快照写回；
+	//   - 没有快照才判定需重新授权：标记账号「需重新登录」并通知前端刷新状态。
+	var cred *UpstreamCred
+	var snapshotPayload []byte // 非空 = 直接写回该账号的官方登录快照原文
+	if sameAccount {
+		switchStep("refresh", "目标账号已是官方客户端当前登录账号，跳过凭证刷新与登录位重写")
 	} else {
-		// 网络等临时故障不阻断，按现有凭证继续（与旧行为一致）；若凭证确实已死，
-		// verify 阶段会暴露并自动回滚登录位。
-		switchStep("refresh", "凭证自动续期未成功（"+rerr.Error()+"），按现有凭证继续")
+		switchStep("refresh", "刷新账号凭证（写入前先续期，拿到未被客户端侧轮换作废的最新令牌）")
+		cred, err = LoadUpstreamCred(s.AuthDir(), acc.Credential)
+		if err != nil {
+			return fmt.Errorf("读取账号凭证失败: %w", err)
+		}
+		if fresh, rerr := s.gateway.up.refreshToken(cred); rerr == nil {
+			if serr := SaveUpstreamCred(s.AuthDir(), acc.Credential, fresh); serr != nil {
+				return fmt.Errorf("续期后的凭证写回失败: %w", serr)
+			}
+			cred = fresh
+			s.Store().MutateAccountState(uid, func(st *AccountState) {
+				st.LastActivity = Now()
+				st.NeedsRelogin = false
+				st.Note = ""
+			})
+		} else if isReloginRequired(rerr) {
+			if raw, ok := s.loadOfficialSessionSnapshot(uid); ok {
+				snapshotPayload = raw
+				switchStep("refresh", "账号池凭证已被服务端轮换作废，改用该账号上次离开官方客户端时保存的登录快照")
+			} else {
+				s.Store().MutateAccountState(uid, func(st *AccountState) {
+					st.NeedsRelogin = true
+					st.Note = "refresh token 被服务端拒绝，需重新授权登录"
+				})
+				EmitEvent(EventAccountStatus, map[string]any{"uid": uid, "status": "relogin"})
+				return fmt.Errorf("账号 %s 的凭证已失效（refresh token 被服务端拒绝），已标记为「需重新登录」："+
+					"请先在 Muxoo-Bot 重新扫码授权该账号后再切换", acc.Nickname)
+			}
+		} else {
+			// 网络等临时故障不阻断，按现有凭证继续（与旧行为一致）；若凭证确实已死，
+			// verify 阶段会暴露并自动回滚登录位。
+			switchStep("refresh", "凭证自动续期未成功（"+rerr.Error()+"），按现有凭证继续")
+		}
 	}
 
 	// 1. 备份官方当前登录文件
@@ -369,24 +485,48 @@ func (s *Service) clientSwitchAccount(uid string, selected map[string]bool) erro
 		time.Sleep(2 * time.Second)
 	}
 
+	// 2.1 退出后再读一次登录位：客户端退出前可能刚刷新过令牌（落盘），此时文件里才是
+	// 当前账号最新一代。做两件事：
+	//   - 覆盖本次备份（verify 失败回滚时回到最新令牌，而不是停止前的旧一代）；
+	//   - 给当前账号留一份官方登录快照（之后切回它时若池内凭证已失效，可直接写回快照）。
+	if !sameAccount {
+		if latestRaw, rerr := os.ReadFile(pre.OfficialAuthFile); rerr == nil && len(latestRaw) > 0 {
+			if curUID := clientSessionUID(latestRaw); curUID != "" && curUID != uid {
+				s.saveOfficialSessionSnapshot(curUID, latestRaw)
+				if backup != "" {
+					if werr := os.WriteFile(backup, latestRaw, 0o600); werr != nil {
+						return fmt.Errorf("更新登录位备份失败: %w", werr)
+					}
+				}
+			}
+		}
+	}
+
 	// 3. 写入目标账号凭证到官方登录位（原子写）
-	// v5.6+ 走嵌套 session（auth/account），凭证保护 off 时 codec 按字符串透传。
+	// v5.6+ 走嵌套 session（auth/account），凭证保护策略为 fields/files 时官方按 $wbEncrypted
+	// 加密信封读取，明文值官方 codec 也兼容（decodeString 对字符串原样透传）。
 	// 不能直接把池扁平文件塞过去，否则 session.auth?.accessToken 为空、被判定为未登录。
 	// 注意用第 0 步续期后的 cred，而非重新读池文件。
-	switchStep("write", fmt.Sprintf("写入账号 %s 的登录凭证（嵌套 session）", acc.Nickname))
-	payload, err := buildOfficialAuthFile(cred, acc.Nickname)
-	if err != nil {
-		return fmt.Errorf("构造官方登录文件失败: %w", err)
-	}
-	tmp := pre.OfficialAuthFile + ".tmp"
-	if err := os.MkdirAll(filepath.Dir(pre.OfficialAuthFile), 0o700); err != nil {
-		return fmt.Errorf("创建登录目录失败: %w", err)
-	}
-	if err := os.WriteFile(tmp, payload, 0o600); err != nil {
-		return fmt.Errorf("写入登录文件失败: %w", err)
-	}
-	if err := os.Rename(tmp, pre.OfficialAuthFile); err != nil {
-		return fmt.Errorf("替换登录文件失败: %w", err)
+	// sameAccount 时官方登录位本身已是目标账号最新凭证，不重写（也避免把官方加密文件降级）。
+	if !sameAccount {
+		switchStep("write", fmt.Sprintf("写入账号 %s 的登录凭证（嵌套 session）", acc.Nickname))
+		payload := snapshotPayload
+		if len(payload) == 0 {
+			payload, err = buildOfficialAuthFile(cred, acc.Nickname)
+			if err != nil {
+				return fmt.Errorf("构造官方登录文件失败: %w", err)
+			}
+		}
+		tmp := pre.OfficialAuthFile + ".tmp"
+		if err := os.MkdirAll(filepath.Dir(pre.OfficialAuthFile), 0o700); err != nil {
+			return fmt.Errorf("创建登录目录失败: %w", err)
+		}
+		if err := os.WriteFile(tmp, payload, 0o600); err != nil {
+			return fmt.Errorf("写入登录文件失败: %w", err)
+		}
+		if err := os.Rename(tmp, pre.OfficialAuthFile); err != nil {
+			return fmt.Errorf("替换登录文件失败: %w", err)
+		}
 	}
 
 	// 3.1 保留会话：把当前账号名下的本地会话克隆一份给目标账号（新 id + 正文 +
