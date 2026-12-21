@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"database/sql"
 	"fmt"
 	"os"
@@ -152,10 +153,17 @@ func cloneClientSessionsAt(root, backupDir, fromUID, toUID string, selected map[
 	}
 	defer db.Close()
 
+	selCount := 0
+	if selected != nil {
+		selCount = len(selected)
+	}
+	switchLog(backupDir, "clone-start from=%s to=%s selected=%d all=%v", fromUID, toUID, selCount, selected == nil)
+
 	// VACUUM INTO 不接受绑定参数（表达式需字面量）：转义单引号后内联
 	if _, err := db.Exec("VACUUM INTO '" + strings.ReplaceAll(snapshot, "'", "''") + "'"); err != nil {
 		return 0, fmt.Errorf("备份会话库失败: %w", err)
 	}
+	switchLog(backupDir, "clone-backup ok file=%s", filepath.Base(snapshot))
 	// 快照只留最近几份：每次切号全库复制一次，不清理会一路涨到 GB 级
 	pruneClientSessionSnapshots(backupDir, 3)
 
@@ -193,7 +201,6 @@ func cloneClientSessionsAt(root, backupDir, fromUID, toUID string, selected map[
 		return 0, fmt.Errorf("读取会话行失败: %w", err)
 	}
 	rows.Close()
-	selCount := 0
 	if selected != nil {
 		selCount = len(selected)
 	}
@@ -211,6 +218,11 @@ func cloneClientSessionsAt(root, backupDir, fromUID, toUID string, selected map[
 		}
 		matched++
 		newCID := uuid.NewString() // 必须带连字符的 UUID：官方只认这个格式
+		if src, sok := findProjectJSONL(root, it.id); sok {
+			if st, serr := os.Stat(src); serr == nil {
+				switchLog(backupDir, "clone-copy id=%s size=%d", it.id, st.Size())
+			}
+		}
 		// 正文复制失败 = 源会话没有正文（只有元数据的空壳行）。
 		// 只复制元数据会在目标账号留下打不开的空行，越切越多 —— 直接跳过。
 		if !copyProjectJSONL(root, it.id, newCID) {
@@ -247,7 +259,9 @@ func copyProjectJSONL(root, cid, newCID string) bool {
 		mode = st.Mode().Perm()
 	}
 	dst := filepath.Join(filepath.Dir(src), newCID+".jsonl")
-	return os.WriteFile(dst, []byte(strings.ReplaceAll(string(raw), cid, newCID)), mode) == nil
+	// 用 bytes.ReplaceAll 直接在字节切片上替换，避免大文件（上百 MB）反复 string/[]byte 整份拷贝
+	out := bytes.ReplaceAll(raw, []byte(cid), []byte(newCID))
+	return os.WriteFile(dst, out, mode) == nil
 }
 
 // insertSessionClone 复制 sessions 行为新 id（动态列：列集随官方 schema 变化，

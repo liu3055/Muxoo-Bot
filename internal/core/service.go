@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"workbuddy-desktop/internal/ferry"
@@ -152,26 +153,26 @@ type ThemeConfig struct {
 }
 
 type Config struct {
-	Listen        string         `json:"listen"`
-	APIKey        string         `json:"api_key"`
-	AuthDir       string         `json:"auth_dir"`
+	Listen  string `json:"listen"`
+	APIKey  string `json:"api_key"`
+	AuthDir string `json:"auth_dir"`
 	// ClientAuthDirs 客户端登录凭证发现目录：官方客户端当前登录账号的明文凭证
 	// （workbuddy2api 系工具 OAuth 登录落盘的 workbuddy-*.json）搜索路径，
 	// 供账号管理「自动获取登录信息 → 一键导入」使用；支持 ~/ 前缀，可配多个。
-	ClientAuthDirs []string      `json:"client_auth_dirs,omitempty"`
-	StateFile     string         `json:"state_file"`
-	Schedule      ScheduleConfig `json:"schedule"`
-	Pool          PoolConfig     `json:"pool"`
-	Security      SecurityConfig `json:"security"`
-	SessionSticky SessionConfig  `json:"session_sticky"`
-	Prompt        PromptConfig   `json:"prompt"`
-	Models        ModelsConfig   `json:"models"`
-	Redis         RedisConfig    `json:"redis"`
-	KeepAwake     bool           `json:"keep_awake"`
-	Inject        InjectConfig   `json:"inject"`
-	SkillHub      SkillHubConfig `json:"skillhub"`
-	Plugins       PluginsConfig  `json:"plugins"`
-	Ferry         FerryConfig    `json:"ferry"`
+	ClientAuthDirs []string       `json:"client_auth_dirs,omitempty"`
+	StateFile      string         `json:"state_file"`
+	Schedule       ScheduleConfig `json:"schedule"`
+	Pool           PoolConfig     `json:"pool"`
+	Security       SecurityConfig `json:"security"`
+	SessionSticky  SessionConfig  `json:"session_sticky"`
+	Prompt         PromptConfig   `json:"prompt"`
+	Models         ModelsConfig   `json:"models"`
+	Redis          RedisConfig    `json:"redis"`
+	KeepAwake      bool           `json:"keep_awake"`
+	Inject         InjectConfig   `json:"inject"`
+	SkillHub       SkillHubConfig `json:"skillhub"`
+	Plugins        PluginsConfig  `json:"plugins"`
+	Ferry          FerryConfig    `json:"ferry"`
 }
 
 // FerryConfig 免费额度摆渡（OpenCode 免费模型池接入）配置。
@@ -226,6 +227,7 @@ type Service struct {
 	flushStop  chan struct{} // 存储合并落盘协程停止信号
 	ferryOnce  sync.Once
 	ferry      *ferry.Manager // 免费额度摆渡（OpenCode 免费模型池）
+	switchBusy atomic.Bool    // 切号互斥：同一时间只允许一个切换流程操作客户端与登录位
 }
 
 // NewService 创建服务（数据目录 ~/.buddybot，旧版本目录首次启动自动迁移）
@@ -259,12 +261,12 @@ func NewServiceAt(dir string) *Service {
 // DefaultConfig 默认配置（首次运行随机生成网关 API Key，不使用固定占位值）
 func DefaultConfig() *Config {
 	return &Config{
-		Listen:    ":7863",
-		APIKey:    generateAPIKey(),
-		AuthDir:   "./auths",
+		Listen:  ":7863",
+		APIKey:  generateAPIKey(),
+		AuthDir: "./auths",
 		// 默认发现目录：本机 workbuddy2api 系工具的凭证落盘位置（可在 config.json 改）
 		ClientAuthDirs: []string{"~/code/workbuddy-api/workbuddy-desktop/auths"},
-		StateFile: "./data/state.json",
+		StateFile:      "./data/state.json",
 		Schedule: ScheduleConfig{
 			CheckinHours:     []int{9, 21},
 			TravelHours:      []int{9, 21},

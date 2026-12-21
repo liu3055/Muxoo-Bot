@@ -425,6 +425,14 @@ func (s *Service) ClientSwitchAccountWithSessions(uid string, sessionIds []strin
 // clientSwitchAccount 切换流水线实现。selected 为 nil = 全量克隆；
 // 非 nil 时只克隆白名单内的会话（空白名单 = 不克隆）。
 func (s *Service) clientSwitchAccount(uid string, selected map[string]bool) error {
+	// 切号是「停客户端 → 克隆会话 → 改写登录位 → 启动 → 验证」的多步流程，期间用户
+	// 重复点击会并发改写登录位/反复停启客户端：前一次的重试会把后一次写的登录位报成
+	// 「被改写成别的账号」，两次的验证/回滚互相踩，表现为「点很多次才成功」。这里加互斥锁。
+	if !s.switchBusy.CompareAndSwap(false, true) {
+		return fmt.Errorf("已有一次账号切换正在进行中，请等待它完成，不要重复点击（进度可看界面步骤提示）")
+	}
+	defer s.switchBusy.Store(false)
+
 	acc, ok := s.FindAccount(uid)
 	if !ok {
 		return fmt.Errorf("账号 %s 不存在", uid)
@@ -558,17 +566,17 @@ func (s *Service) clientSwitchAccount(uid string, selected map[string]bool) erro
 	}
 
 	// 2. 退出官方客户端
-	if pre.ClientRunning {
-		switchStep("stop", "退出官方客户端（请先确认已保存工作内容）")
-		if err := stopOfficialClient(pre.ClientPath, pre.ClientPath); err != nil {
-			switchLog(logDir, "stop failed path=%s err=%v", pre.ClientPath, err)
-			return fmt.Errorf("退出客户端失败: %w", err)
-		}
-		switchLog(logDir, "stopped client path=%s", pre.ClientPath)
-		time.Sleep(2 * time.Second)
-	} else {
-		switchLog(logDir, "stop skipped: clientRunning=false path=%s", pre.ClientPath)
+	// 即使预检显示「未运行」也再停一次：进程枚举在 Electron 启动/退出瞬间可能瞬时漏报，
+	// 只要客户端还活着，它监听到登录位被改写就会自行刷新/登出（删登录位 + 写登出标记），
+	// 把正在进行的克隆和登录位写入全部打乱。stopOfficialClient 对「没有进程」是幂等的。
+	wasRunning := pre.ClientRunning || clientProcessRunning(pre.ClientPath)
+	switchStep("stop", "退出官方客户端（请先确认已保存工作内容）")
+	if err := stopOfficialClient(pre.ClientPath, pre.ClientPath); err != nil {
+		switchLog(logDir, "stop failed path=%s err=%v", pre.ClientPath, err)
+		return fmt.Errorf("退出客户端失败: %w", err)
 	}
+	switchLog(logDir, "stop done path=%s preRunning=%v detectedRunning=%v", pre.ClientPath, pre.ClientRunning, wasRunning)
+	time.Sleep(1500 * time.Millisecond)
 
 	// 2.1 退出后再读一次登录位：客户端退出前可能刚刷新过令牌（落盘），此时文件里才是
 	// 当前账号最新一代。做两件事：
@@ -588,7 +596,38 @@ func (s *Service) clientSwitchAccount(uid string, selected map[string]bool) erro
 		}
 	}
 
-	// 3. 写入目标账号凭证到官方登录位（原子写）
+	// 3. 保留会话：先克隆会话、再改写登录位（顺序很重要）。
+	//   - 克隆期间登录位仍保持为当前账号原文：即使还有残留客户端进程，它也不会因为
+	//     「登录位变成别的账号」而立即自行刷新/登出（删登录位 + 写登出标记），把克隆/写入打乱；
+	//   - 克隆失败时登录位尚未改动，重新打开客户端即可恢复原状。
+	// 把当前账号名下的本地会话克隆一份给目标账号（新 id + 正文 + 云端映射），
+	// 源账号会话原样保留——否则切换后侧边栏按 user_id 过滤，原账号的历史会话全部不可见；
+	// 而「改归属」式迁移会让源账号永久失去这些会话。
+	//
+	// selected != nil 时只复制用户勾选的会话；空白名单 = 一个都不复制。
+	if pre.CurrentUID != "" && pre.CurrentUID != uid && pre.LocalSessions > 0 {
+		want := pre.LocalSessions
+		all := selected == nil
+		if !all {
+			want = len(selected)
+		}
+		if want == 0 {
+			switchStep("sessions", "本次切换不复制会话（未勾选任何会话）")
+		} else if all {
+			switchStep("sessions", fmt.Sprintf("克隆当前账号的 %d 个会话到 %s（源账号会话保留）", want, acc.Nickname))
+		} else {
+			switchStep("sessions", fmt.Sprintf("克隆勾选的 %d 个会话到 %s（源账号会话保留）", want, acc.Nickname))
+		}
+		n, merr := s.cloneClientSessions(pre.CurrentUID, uid, selected)
+		switchLog(logDir, "clone from=%s to=%s selected=%d -> copied=%d err=%v", pre.CurrentUID, uid, len(selected), n, merr)
+		if merr != nil {
+			_ = startOfficialClient(pre.ClientPath, s.GetConfig().Inject.Port)
+			return fmt.Errorf("克隆会话失败（登录位未改动，客户端已重新打开）: %w", merr)
+		}
+		switchStep("sessions", fmt.Sprintf("已克隆 %d 个会话", n))
+	}
+
+	// 4. 写入目标账号凭证到官方登录位（原子写）
 	// v5.6+ 走嵌套 session（auth/account），凭证保护策略为 fields/files 时官方按 $wbEncrypted
 	// 加密信封读取，明文值官方 codec 也兼容（decodeString 对字符串原样透传）。
 	// 不能直接把池扁平文件塞过去，否则 session.auth?.accessToken 为空、被判定为未登录。
@@ -608,51 +647,19 @@ func (s *Service) clientSwitchAccount(uid string, selected map[string]bool) erro
 		}
 	}
 
-	// 3.1 保留会话：把当前账号名下的本地会话克隆一份给目标账号（新 id + 正文 +
-	// 云端映射），源账号会话原样保留——否则切换后侧边栏按 user_id 过滤，原账号的
-	// 历史会话全部不可见；而「改归属」式迁移会让源账号永久失去这些会话。
-	// 失败则回滚登录位（此时客户端已停止，回滚 = 恢复原文），避免「会话归 B、登录仍是 A」的错位。
-	//
-	// selected != nil 时只复制用户勾选的会话；空白名单 = 一个都不复制。
-	if pre.CurrentUID != "" && pre.CurrentUID != uid && pre.LocalSessions > 0 {
-		want := pre.LocalSessions
-		all := selected == nil
-		if !all {
-			want = len(selected)
-		}
-		if want == 0 {
-			switchStep("sessions", "本次切换不复制会话（未勾选任何会话）")
-		} else if all {
-			switchStep("sessions", fmt.Sprintf("克隆当前账号的 %d 个会话到 %s（源账号会话保留）", want, acc.Nickname))
-		} else {
-			switchStep("sessions", fmt.Sprintf("克隆勾选的 %d 个会话到 %s（源账号会话保留）", want, acc.Nickname))
-		}
-		n, merr := s.cloneClientSessions(pre.CurrentUID, uid, selected)
-		switchLog(logDir, "clone from=%s to=%s selected=%d -> copied=%d err=%v", pre.CurrentUID, uid, len(selected), n, merr)
-		if merr != nil {
-			if backup != "" {
-				if raw, rerr := os.ReadFile(backup); rerr == nil {
-					_ = os.WriteFile(pre.OfficialAuthFile, raw, 0o600)
-				}
-			}
-			return fmt.Errorf("克隆会话失败（登录位已回滚）: %w", merr)
-		}
-		switchStep("sessions", fmt.Sprintf("已克隆 %d 个会话", n))
-	}
-
-	// 3.2 清理登出标记：客户端退出登录会写 <登录位>.logged-out，启动恢复时
+	// 4.1 清理登出标记：客户端退出登录会写 <登录位>.logged-out，启动恢复时
 	// 只要它存在就直接判未登录（log: Auth logout marker found, ignoring stored session），
 	// 不清理的话本节写入的凭证永远不会生效。
 	if err := clearLogoutMarker(pre.OfficialAuthFile); err != nil {
 		return fmt.Errorf("清理登录登出标记失败: %w", err)
 	}
 
-	// 4. 重新启动客户端（带 CDP 端口，避免切换后再次注入时强杀）
+	// 5. 重新启动客户端（带 CDP 端口，避免切换后再次注入时强杀）
 	switchStep("start", "重新启动官方客户端")
 	if err := startOfficialClient(pre.ClientPath, s.GetConfig().Inject.Port); err != nil {
 		return fmt.Errorf("启动客户端失败: %w（登录文件已写入，可手动打开客户端）", err)
 	}
-	// 5. 确认登录真的生效：客户端启动后会自己 store()/refresh()，
+	// 6. 确认登录真的生效：客户端启动后会自己 store()/refresh()，
 	// 若凭证不被接受（刷新 401），它会立刻 clean() 并重新写登出标记——
 	// 只看「进程起来了」就报成功，正是「写了文件但界面仍未登录」的来源。
 	//
@@ -788,10 +795,28 @@ func rollbackOfficialAuth(authFile, backup string) error {
 }
 
 // verifyClientSession 在客户端重启后核对登录态。
-// 判据只有一条可靠信号：客户端若拒绝该凭证，会在启动阶段 clean() 并写回 <登录位>.logged-out。
-// 因此轮询该标记出现即判失败；等到 wait 结束仍未出现，视为登录成功（客户端可能不重写文件，
-// 不能用 mtime 当成功依据）。
+// 两个可靠信号：
+//   - 失败：客户端拒绝该凭证时会在启动阶段 clean() 并写回 <登录位>.logged-out；
+//   - 成功：客户端接受凭证并完成首次刷新/落盘后会把登录位重写（带新令牌、mtime/大小变化），
+//     文件仍属于目标账号。观察到重写后再等 1.5 秒确认没有登出标记即可提前判定成功
+//     （把固定等满 90 秒缩短到通常 10~15 秒，避免用户等待期间重复点击造成并发冲突）。
+//
+// 到 wait 结束仍无任何信号时沿用原判据视为成功（客户端可能一直不重写文件）。
 func verifyClientSession(authFile, uid string, wait time.Duration) error {
+	type fileSnap struct {
+		exists bool
+		size   int64
+		modNs  int64
+	}
+	snap := func() fileSnap {
+		st, err := os.Stat(authFile)
+		if err != nil {
+			return fileSnap{}
+		}
+		return fileSnap{exists: true, size: st.Size(), modNs: st.ModTime().UnixNano()}
+	}
+	base := snap()
+	changedAt := time.Time{}
 	deadline := time.Now().Add(wait)
 	for {
 		if fileExists(officialAuthLogoutMarker(authFile)) {
@@ -802,11 +827,20 @@ func verifyClientSession(authFile, uid string, wait time.Duration) error {
 			if got := clientSessionUID(raw); got != "" && got != uid {
 				return fmt.Errorf("登录位被改写成账号 %s", got)
 			}
+			cur := snap()
+			if cur.exists && (cur.modNs != base.modNs || cur.size != base.size) {
+				if changedAt.IsZero() {
+					changedAt = time.Now()
+				}
+				if time.Since(changedAt) >= 1500*time.Millisecond {
+					return nil
+				}
+			}
 		}
 		if !time.Now().Before(deadline) {
 			return nil
 		}
-		time.Sleep(400 * time.Millisecond)
+		time.Sleep(300 * time.Millisecond)
 	}
 }
 

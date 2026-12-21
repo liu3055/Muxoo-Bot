@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // 回归背景：WorkBuddy 5.13.1+ 把登录位从
@@ -139,5 +140,48 @@ func TestOfficialSessionSnapshot(t *testing.T) {
 	}
 	if _, ok := s.loadOfficialSessionSnapshot("../evil"); ok {
 		t.Fatal("非法 uid 不应返回快照")
+	}
+}
+
+// 客户端接受凭证后会重写登录位（刷新/落盘新令牌）：应提前判成功，而不是等满 90 秒。
+func TestVerifyClientSessionEarlySuccess(t *testing.T) {
+	dir := t.TempDir()
+	authFile := filepath.Join(dir, "workbuddy-desktop.info")
+	uid := "d5fdae29-0417-4d06-869f-e07d01de044c"
+	write := func(tok string) {
+		raw := []byte(`{"account":{"uid":"` + uid + `"},"auth":{"accessToken":"` + tok + `","refreshToken":"` + tok + `"}}`)
+		if err := os.WriteFile(authFile, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("a")
+	go func() {
+		time.Sleep(700 * time.Millisecond)
+		write("refreshed-token-longer") // 模拟客户端刷新后重写登录位
+	}()
+	start := time.Now()
+	if err := verifyClientSession(authFile, uid, 10*time.Second); err != nil {
+		t.Fatalf("登录位被客户端重写后应判成功: %v", err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("应在客户端落盘后提前判定成功，实际耗时 %v", d)
+	}
+}
+
+// 客户端拒绝凭证时写回登出标记：必须判失败。
+func TestVerifyClientSessionDetectsLogoutMarker(t *testing.T) {
+	dir := t.TempDir()
+	authFile := filepath.Join(dir, "workbuddy-desktop.info")
+	uid := "d5fdae29-0417-4d06-869f-e07d01de044c"
+	raw := []byte(`{"account":{"uid":"` + uid + `"},"auth":{"accessToken":"a","refreshToken":"b"}}`)
+	if err := os.WriteFile(authFile, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(500 * time.Millisecond)
+		_ = os.WriteFile(officialAuthLogoutMarker(authFile), []byte("{}"), 0o600)
+	}()
+	if err := verifyClientSession(authFile, uid, 10*time.Second); err == nil {
+		t.Fatal("客户端写出登出标记时应判失败")
 	}
 }

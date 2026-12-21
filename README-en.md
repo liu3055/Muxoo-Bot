@@ -70,6 +70,13 @@
   session). When restoring a snapshot fails, the switch now retries once with the official-client
   credential; every successful switch stores a fresh snapshot; when neither exists, the error tells you to
   scan that account under "Add account -> Official client"
+- **Concurrency guard and faster switch**: switching is now mutex-protected (clicking again while a switch is
+  running returns a clear "switch in progress" error instead of concurrently rewriting the auth file);
+  stopping the client is unconditional with a short wait (no longer relying only on the precheck result, so a
+  transient process-enumeration miss cannot let the client sign out in the middle of cloning); session cloning
+  now happens before the auth file is rewritten (a clone failure no longer damages the auth file); a switch is
+  declared successful as soon as the client rewrites the auth file (typically 10-15s instead of always waiting
+  90s); clone stages are logged (clone-start/backup/list/copy/done)
 
 ### v1.0.20
 
