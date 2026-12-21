@@ -193,8 +193,14 @@ func cloneClientSessionsAt(root, backupDir, fromUID, toUID string, selected map[
 		return 0, fmt.Errorf("读取会话行失败: %w", err)
 	}
 	rows.Close()
+	selCount := 0
+	if selected != nil {
+		selCount = len(selected)
+	}
+	switchLog(backupDir, "clone-list from=%s to=%s rows=%d selected=%d all=%v", fromUID, toUID, len(list), selCount, selected == nil)
 
 	copied := 0
+	matched := 0
 	for _, it := range list {
 		if it.id == "" || isClawWorkspace(it.cwd) {
 			continue
@@ -203,10 +209,12 @@ func cloneClientSessionsAt(root, backupDir, fromUID, toUID string, selected map[
 		if selected != nil && !selected[it.id] {
 			continue
 		}
+		matched++
 		newCID := uuid.NewString() // 必须带连字符的 UUID：官方只认这个格式
 		// 正文复制失败 = 源会话没有正文（只有元数据的空壳行）。
 		// 只复制元数据会在目标账号留下打不开的空行，越切越多 —— 直接跳过。
 		if !copyProjectJSONL(root, it.id, newCID) {
+			switchLog(backupDir, "clone skip id=%s reason=copy-jsonl-failed cwd=%s", it.id, it.cwd)
 			continue
 		}
 		ok, ierr := insertSessionClone(db, newCID, it.id, fromUID, toUID)
@@ -219,6 +227,7 @@ func cloneClientSessionsAt(root, backupDir, fromUID, toUID string, selected map[
 		registerEdgeSyncMapping(root, newCID, toUID) // 云端归属失败不致命
 		copied++
 	}
+	switchLog(backupDir, "clone-done from=%s to=%s copied=%d matched=%d rows=%d selected=%d", fromUID, toUID, copied, matched, len(list), selCount)
 	return copied, nil
 }
 

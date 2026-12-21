@@ -88,6 +88,22 @@ func TestClientSessionUIDEncryptedShape(t *testing.T) {
 	}
 }
 
+// 官方登录域识别：新登录位默认 workbuddy.cn 域，旧路径时代是 codebuddy.cn 域。
+func TestOfficialClientRealmDomain(t *testing.T) {
+	newPath := filepath.Join("home", ".workbuddy", "auth", "workbuddy-desktop.info")
+	if got := officialClientRealmDomain(newPath, nil); got != "www.workbuddy.cn" {
+		t.Fatalf("无文件内容的新路径应默认 workbuddy.cn，得到 %q", got)
+	}
+	raw := []byte(`{"auth":{"domain":"www.workbuddy.cn","accessToken":"x"}}`)
+	if got := officialClientRealmDomain(newPath, raw); got != "www.workbuddy.cn" {
+		t.Fatalf("应从 auth.domain 读出 www.workbuddy.cn，得到 %q", got)
+	}
+	legacy, _ := legacyOfficialClientAuthFile()
+	if got := officialClientRealmDomain(legacy, nil); got != "www.codebuddy.cn" {
+		t.Fatalf("旧版登录位应视为 codebuddy.cn 域，得到 %q", got)
+	}
+}
+
 func TestOfficialSessionSnapshot(t *testing.T) {
 	tmp := t.TempDir()
 	s := &Service{configPath: filepath.Join(tmp, "config.json")}

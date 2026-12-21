@@ -50,6 +50,17 @@
   rewrites the auth file; the client is simply restarted
 - When the server rejects a refresh token, the account is immediately marked "Re-login required"
   and the list refreshes (previously the list kept showing Online until you tried to switch)
+- **WorkBuddy 5.13+ login realm**: 5.13.1+ switched to the workbuddy.cn realm (older builds used
+  codebuddy.cn) and tokens from the two realms are not interchangeable. Writing pooled legacy-realm
+  credentials into the new auth file logs in briefly, then the client signs out after ~30 seconds and
+  the shared refresh token is revoked (hence "switched, then kicked out, both sides need re-login")
+- Switching is now **snapshot-first**: each account's latest official auth file is snapshotted
+  automatically while it is logged in (refreshed on every precheck and switch-away); switching back
+  restores that snapshot instead of overwriting it with pooled credentials. If the target has no
+  snapshot and the login realms differ, the switch is refused with a clear hint instead of writing
+  credentials that are guaranteed to be rejected
+- Key switch steps are appended to `~/.buddybot/clientswitch/switch.log` (precheck, process stop,
+  snapshot, cloned session counts) for easier diagnosis
 
 ### v1.0.20
 

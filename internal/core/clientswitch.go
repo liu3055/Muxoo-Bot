@@ -185,6 +185,9 @@ func (s *Service) ClientSwitchPrecheck(uid string) (*ClientSwitchPrecheck, error
 	if raw, err := os.ReadFile(authFile); err == nil {
 		pre.OfficialExists = true
 		pre.CurrentUID = clientSessionUID(raw)
+		// 每次预检都顺手把官方登录位按账号留一份快照：官方客户端运行期间会持续刷新当前
+		// 账号令牌（加密写回），这里持续刷新快照可保证之后切回该账号时拿到的是最新一代。
+		s.saveOfficialSessionSnapshot(pre.CurrentUID, raw)
 		if c, perr := ParseCredential(authFile, raw); perr == nil && c != nil {
 			pre.OfficialRealm = c.Realm
 		} else {
@@ -290,6 +293,49 @@ func (s *Service) loadOfficialSessionSnapshot(uid string) ([]byte, bool) {
 		return nil, false
 	}
 	return raw, true
+}
+
+// officialClientRealmDomain 官方客户端当前登录位使用的认证域：
+//   - 新版（5.13.1+，~/.workbuddy/auth）→ www.workbuddy.cn（以文件内 auth.domain 为准）
+//   - 旧版（扩展数据目录）→ www.codebuddy.cn
+//
+// 账号池里的 CN 凭证是旧 codebuddy.cn 登录域的令牌；官方 5.13+ 改用 workbuddy.cn 域，
+// 两个域的令牌互不认可。把池凭证写进新登录位，客户端启动能短暂显示账户，但自己刷新时
+// 会在 workbuddy.cn 拿到 401 并在约 30 秒后自动登出，同时触发服务端 refresh token
+// 复用检测把整条令牌家族作废（池内凭证也随之失效）。所以切换前必须校验登录域。
+func officialClientRealmDomain(authFile string, raw []byte) string {
+	if len(raw) > 0 {
+		var doc struct {
+			Auth struct {
+				Domain string `json:"domain"`
+			} `json:"auth"`
+		}
+		if json.Unmarshal(raw, &doc) == nil && strings.TrimSpace(doc.Auth.Domain) != "" {
+			return strings.TrimSpace(doc.Auth.Domain)
+		}
+	}
+	if legacy, err := legacyOfficialClientAuthFile(); err == nil && legacy != "" &&
+		filepath.Clean(authFile) == filepath.Clean(legacy) {
+		return "www.codebuddy.cn"
+	}
+	return "www.workbuddy.cn"
+}
+
+// switchLog 把切号关键步骤追加写到 <clientswitch>/switch.log，便于事后排查
+// 「切了没生效 / 会话没复制 / 目标没匹配」这类只能看现场日志的问题。
+func switchLog(dir, format string, args ...any) {
+	if dir == "" {
+		return
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "switch.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_, _ = f.WriteString(time.Now().Format("2006-01-02 15:04:05.000 ") + fmt.Sprintf(format, args...) + "\n")
 }
 
 // officialAuthLogoutMarker 客户端登出标记路径（官方 asar：getLogoutMarkerPath = `${authFile}.logged-out`）。
@@ -398,55 +444,78 @@ func (s *Service) clientSwitchAccount(uid string, selected map[string]bool) erro
 		EmitEvent(EventClientSwitch, map[string]any{"step": step, "uid": uid, "message": message})
 	}
 
+	logDir := s.clientSwitchBackupDir()
+	if selected == nil {
+		switchLog(logDir, "start target=%s(%s) currentUID=%s clientRunning=%v clientFound=%v localSessions=%d preSessions=%d selected=[ALL]",
+			uid, acc.Nickname, pre.CurrentUID, pre.ClientRunning, pre.ClientFound, pre.LocalSessions, len(pre.Sessions))
+	} else {
+		keys := make([]string, 0, len(selected))
+		for k := range selected {
+			keys = append(keys, k)
+		}
+		switchLog(logDir, "start target=%s(%s) currentUID=%s clientRunning=%v clientFound=%v localSessions=%d preSessions=%d selected=%d ids=%v",
+			uid, acc.Nickname, pre.CurrentUID, pre.ClientRunning, pre.ClientFound, pre.LocalSessions, len(pre.Sessions), len(keys), keys)
+	}
+
 	// 目标账号 == 官方登录位当前账号：不需要刷新池凭证、也不需要重写登录文件
 	// （官方登录位里的令牌才是该账号最新一代；用池里的旧副本重写反而会把它降级）。
 	// 只需确保客户端以该账号重启即可——否则「已经是这个账号」也会因池副本失效而报错。
 	sameAccount := pre.CurrentUID != "" && pre.CurrentUID == uid
 
-	// 0. 强制续期（动客户端之前）：官方客户端以某账号登录期间会自行刷新该账号令牌，新令牌
-	// 只写进它自己的加密登录文件；服务端一刷新，旧一代 token 立即作废，池内副本从此落后
-	// 一代（本地 expiresAt 是「假时钟」，看着没过期其实已被吊销）。不先续期就把池凭证写给
-	// 客户端，客户端启动刷新必 401 → clean() 删登录文件 + 写登出标记，切换必败。
-	//
-	// refresh token 被服务端明确拒绝时：
-	//   - 若该账号之前离开官方客户端时留过登录快照（原文含官方最新令牌），改用快照写回；
-	//   - 没有快照才判定需重新授权：标记账号「需重新登录」并通知前端刷新状态。
+	curRaw, _ := os.ReadFile(pre.OfficialAuthFile)
+	authDomain := officialClientRealmDomain(pre.OfficialAuthFile, curRaw)
+
+	// 0. 决定本次写入的凭证来源（优先级从高到低）：
+	//   a) 目标账号 == 官方当前账号：直接用官方登录位，不刷新不重写；
+	//   b) 目标账号有「官方登录快照」（之前离开官方客户端时保存的原文，令牌是官方登录域
+	//      最新一代）：直接写回快照，完全不动账号池凭证；
+	//   c) 账号池凭证：仅当它的登录域与官方客户端当前登录域一致时才可用（旧版客户端）；
+	//      域不一致直接拒绝——WorkBuddy 5.13+ 已改用 workbuddy.cn 域，池里的旧域令牌
+	//      写进去会先显示登录成功、约 30 秒后被客户端自动注销，还会因 RT 复用把池凭证一并作废。
 	var cred *UpstreamCred
 	var snapshotPayload []byte // 非空 = 直接写回该账号的官方登录快照原文
 	if sameAccount {
 		switchStep("refresh", "目标账号已是官方客户端当前登录账号，跳过凭证刷新与登录位重写")
+	} else if raw, ok := s.loadOfficialSessionSnapshot(uid); ok {
+		snapshotPayload = raw
+		switchLog(logDir, "cred source=snapshot target=%s bytes=%d", uid, len(raw))
+		switchStep("refresh", "使用该账号上次离开官方客户端时保存的登录快照（无需刷新账号池凭证）")
 	} else {
 		switchStep("refresh", "刷新账号凭证（写入前先续期，拿到未被客户端侧轮换作废的最新令牌）")
 		cred, err = LoadUpstreamCred(s.AuthDir(), acc.Credential)
 		if err != nil {
 			return fmt.Errorf("读取账号凭证失败: %w", err)
 		}
+		if cred.Domain != "" && authDomain != "" && !strings.EqualFold(cred.Domain, authDomain) {
+			switchLog(logDir, "reject realm mismatch target=%s credDomain=%s officialDomain=%s", uid, cred.Domain, authDomain)
+			return fmt.Errorf("账号 %s 的账号池凭证属于 %s 登录域，而官方客户端当前使用 %s 登录域（WorkBuddy 5.13+ 已改用新登录域），"+
+				"直接写入会被客户端自动注销并连带作废账号池凭证。请先在官方客户端手动登录一次该账号（Muxoo-Bot 会自动留存它的登录快照，"+
+				"之后即可一键切换）；账号池凭证请在 Muxoo-Bot 重新扫码授权恢复", acc.Nickname, cred.Domain, authDomain)
+		}
 		if fresh, rerr := s.gateway.up.refreshToken(cred); rerr == nil {
 			if serr := SaveUpstreamCred(s.AuthDir(), acc.Credential, fresh); serr != nil {
 				return fmt.Errorf("续期后的凭证写回失败: %w", serr)
 			}
 			cred = fresh
+			switchLog(logDir, "cred source=pool-refresh target=%s domain=%s", uid, cred.Domain)
 			s.Store().MutateAccountState(uid, func(st *AccountState) {
 				st.LastActivity = Now()
 				st.NeedsRelogin = false
 				st.Note = ""
 			})
 		} else if isReloginRequired(rerr) {
-			if raw, ok := s.loadOfficialSessionSnapshot(uid); ok {
-				snapshotPayload = raw
-				switchStep("refresh", "账号池凭证已被服务端轮换作废，改用该账号上次离开官方客户端时保存的登录快照")
-			} else {
-				s.Store().MutateAccountState(uid, func(st *AccountState) {
-					st.NeedsRelogin = true
-					st.Note = "refresh token 被服务端拒绝，需重新授权登录"
-				})
-				EmitEvent(EventAccountStatus, map[string]any{"uid": uid, "status": "relogin"})
-				return fmt.Errorf("账号 %s 的凭证已失效（refresh token 被服务端拒绝），已标记为「需重新登录」："+
-					"请先在 Muxoo-Bot 重新扫码授权该账号后再切换", acc.Nickname)
-			}
+			s.Store().MutateAccountState(uid, func(st *AccountState) {
+				st.NeedsRelogin = true
+				st.Note = "refresh token 被服务端拒绝，需重新授权登录"
+			})
+			EmitEvent(EventAccountStatus, map[string]any{"uid": uid, "status": "relogin"})
+			switchLog(logDir, "reject pool refresh target=%s err=%v", uid, rerr)
+			return fmt.Errorf("账号 %s 的凭证已失效（refresh token 被服务端拒绝），已标记为「需重新登录」："+
+				"请先在 Muxoo-Bot 重新扫码授权该账号后再切换", acc.Nickname)
 		} else {
 			// 网络等临时故障不阻断，按现有凭证继续（与旧行为一致）；若凭证确实已死，
 			// verify 阶段会暴露并自动回滚登录位。
+			switchLog(logDir, "pool refresh transient err target=%s err=%v", uid, rerr)
 			switchStep("refresh", "凭证自动续期未成功（"+rerr.Error()+"），按现有凭证继续")
 		}
 	}
@@ -480,9 +549,13 @@ func (s *Service) clientSwitchAccount(uid string, selected map[string]bool) erro
 	if pre.ClientRunning {
 		switchStep("stop", "退出官方客户端（请先确认已保存工作内容）")
 		if err := stopOfficialClient(pre.ClientPath, pre.ClientPath); err != nil {
+			switchLog(logDir, "stop failed path=%s err=%v", pre.ClientPath, err)
 			return fmt.Errorf("退出客户端失败: %w", err)
 		}
+		switchLog(logDir, "stopped client path=%s", pre.ClientPath)
 		time.Sleep(2 * time.Second)
+	} else {
+		switchLog(logDir, "stop skipped: clientRunning=false path=%s", pre.ClientPath)
 	}
 
 	// 2.1 退出后再读一次登录位：客户端退出前可能刚刷新过令牌（落盘），此时文件里才是
@@ -493,6 +566,7 @@ func (s *Service) clientSwitchAccount(uid string, selected map[string]bool) erro
 		if latestRaw, rerr := os.ReadFile(pre.OfficialAuthFile); rerr == nil && len(latestRaw) > 0 {
 			if curUID := clientSessionUID(latestRaw); curUID != "" && curUID != uid {
 				s.saveOfficialSessionSnapshot(curUID, latestRaw)
+				switchLog(logDir, "snapshot saved uid=%s bytes=%d", curUID, len(latestRaw))
 				if backup != "" {
 					if werr := os.WriteFile(backup, latestRaw, 0o600); werr != nil {
 						return fmt.Errorf("更新登录位备份失败: %w", werr)
@@ -549,6 +623,7 @@ func (s *Service) clientSwitchAccount(uid string, selected map[string]bool) erro
 			switchStep("sessions", fmt.Sprintf("克隆勾选的 %d 个会话到 %s（源账号会话保留）", want, acc.Nickname))
 		}
 		n, merr := s.cloneClientSessions(pre.CurrentUID, uid, selected)
+		switchLog(logDir, "clone from=%s to=%s selected=%d -> copied=%d err=%v", pre.CurrentUID, uid, len(selected), n, merr)
 		if merr != nil {
 			if backup != "" {
 				if raw, rerr := os.ReadFile(backup); rerr == nil {
