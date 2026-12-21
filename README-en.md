@@ -10,7 +10,7 @@
 
 **Tech Stack**: Wails v3 (beta.23) + Go 1.25 · React 18 + TypeScript + Vite · Zustand
 
-**Current Version**: v1.0.21
+**Current Version**: v1.0.22
 
 **Project**: <https://github.com/liu3055/Muxoo-Bot>
 
@@ -23,6 +23,22 @@
 ---
 
 ## What's New
+
+### v1.0.22
+
+**Fixes: switching robustness + selected sessions sync back into the original session**
+
+- When the auth file is missing (the client signed itself out / deleted it), switching now prefers the
+  official-client credential (wbcreds) to restore the login instead of writing a stale snapshot and
+  triggering another 401 sign-out
+- After stopping the client the auth file is checked again: if it already belongs to the target account,
+  the switch is treated as same-account (no rewrite, no clone), covering the race where the precheck
+  reads an empty UID while the client is rewriting the file
+- New session-family map (`~/.buddybot/clientswitch/session_links.json`): when a selected session already
+  has its original in the target account, its latest body and metadata are synced back into that original
+  session (keeping its id and created time) instead of creating a duplicate copy; a new copy is created only
+  when the target account has no such session. One session per account with two-way content sync
+- Fixed session-DB snapshot filename collision when two clones happen within the same second
 
 ### v1.0.21
 
