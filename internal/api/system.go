@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -113,6 +115,7 @@ type ghRelease struct {
 }
 
 type ghAsset struct {
+	ID                 int64  `json:"id"`
 	Name               string `json:"name"`
 	BrowserDownloadURL string `json:"browser_download_url"`
 	Size               int64  `json:"size"`
@@ -130,14 +133,9 @@ func (s *SystemAPI) CheckUpdate(ctx context.Context) (*UpdateInfo, error) {
 		return out, nil
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		"https://api.github.com/repos/"+updateRepo+"/releases/latest", nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	client := &http.Client{Timeout: updateCheckTimeout}
-	resp, err := client.Do(req)
+	apiURL := "https://api.github.com/repos/" + updateRepo + "/releases/latest"
+	resp, err := doUpdateRequest(ctx, updateHTTPClient(updateCheckTimeout), apiURL,
+		http.Header{"Accept": {"application/vnd.github+json"}}, 2)
 	if err != nil {
 		return nil, fmt.Errorf("连接更新服务器失败: %w", err)
 	}
@@ -185,48 +183,168 @@ func (s *SystemAPI) CheckUpdate(ctx context.Context) (*UpdateInfo, error) {
 	return out, nil
 }
 
+// updateSource 更新文件的一条下载通道（直连 / GitHub API 资产通道 / 镜像）。
+// GitHub 直连在部分网络环境下会连接超时，多通道依次尝试可避免「自动更新失败」。
+type updateSource struct {
+	label  string
+	url    string
+	header http.Header
+}
+
+// updateHTTPClient 更新下载用的 HTTP 客户端：短连接超时、独立的响应头超时，
+// 下载本体不设总时长（安装包较大）。保留环境代理设置。
+func updateHTTPClient(responseHeaderTimeout time.Duration) *http.Client {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.DialContext = (&net.Dialer{Timeout: 8 * time.Second, KeepAlive: 30 * time.Second}).DialContext
+	tr.TLSHandshakeTimeout = 10 * time.Second
+	tr.ResponseHeaderTimeout = responseHeaderTimeout
+	tr.ExpectContinueTimeout = time.Second
+	return &http.Client{Transport: tr}
+}
+
+// doUpdateRequest 发 GET 请求，连接失败时重试；返回最后一次响应或错误。
+func doUpdateRequest(ctx context.Context, client *http.Client, rawURL string, header http.Header, attempts int) (*http.Response, error) {
+	var lastErr error
+	for i := 0; i < attempts; i++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+		if err != nil {
+			return nil, err
+		}
+		for k, vv := range header {
+			for _, v := range vv {
+				req.Header.Add(k, v)
+			}
+		}
+		resp, err := client.Do(req)
+		if err == nil {
+			return resp, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			return nil, lastErr
+		}
+		if i < attempts-1 {
+			time.Sleep(time.Duration(i+1) * 400 * time.Millisecond)
+		}
+	}
+	return nil, lastErr
+}
+
+// parseReleaseDownload 解析更新通道的 Release 直链，得到 tag 与文件名。
+// 仅接受 /{updateRepo}/releases/download/<tag>/<file>。
+func parseReleaseDownload(rawURL string) (tag, fileName string, ok bool) {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Host != "github.com" {
+		return "", "", false
+	}
+	prefix := "/" + updateRepo + "/releases/download/"
+	if !strings.HasPrefix(u.Path, prefix) {
+		return "", "", false
+	}
+	parts := strings.SplitN(strings.TrimPrefix(u.Path, prefix), "/", 2)
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return "", "", false
+	}
+	t, err := url.PathUnescape(parts[0])
+	if err != nil || t == "" {
+		return "", "", false
+	}
+	return t, path.Base(parts[1]), true
+}
+
+// githubAssetID 通过 GitHub API 按文件名查 Release 资产 id；直连 github.com 超时时
+// 可改走 api.github.com/repos/{repo}/releases/assets/{id}（Accept: application/octet-stream）。
+func githubAssetID(ctx context.Context, client *http.Client, tag, fileName string) (int64, bool) {
+	apiURL := "https://api.github.com/repos/" + updateRepo + "/releases/tags/" + url.PathEscape(tag)
+	resp, err := doUpdateRequest(ctx, client, apiURL, http.Header{"Accept": {"application/vnd.github+json"}}, 2)
+	if err != nil {
+		return 0, false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, false
+	}
+	var rel ghRelease
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&rel); err != nil {
+		return 0, false
+	}
+	for _, a := range rel.Assets {
+		if a.Name == fileName && a.ID > 0 {
+			return a.ID, true
+		}
+	}
+	return 0, false
+}
+
 // DownloadUpdate 下载指定安装包到本地更新缓存目录，返回落盘绝对路径。
 // 仅允许下载 CheckUpdate 返回的 GitHub Release 直链（防 SSRF / 任意文件写）；
-// 下载过程推送 update:progress 进度事件，完成后按 Release 内 checksums.txt 做 sha256 校验。
+// 下载依次尝试「github.com 直连 → GitHub API 资产通道 → gh-proxy 镜像」，
+// 过程推送 update:progress 进度事件，完成后按 Release 内 checksums.txt 做 sha256 校验。
 func (s *SystemAPI) DownloadUpdate(ctx context.Context, downloadURL string) (string, error) {
 	if strings.TrimSpace(updateRepo) == "" {
 		return "", fmt.Errorf("当前构建未配置更新通道，无法下载更新")
 	}
-	u, err := url.Parse(downloadURL)
-	if err != nil || u.Host != "github.com" ||
-		!strings.HasPrefix(u.Path, "/"+updateRepo+"/releases/download/") {
+	tag, name, ok := parseReleaseDownload(downloadURL)
+	if !ok || name == "" || name == "." || name == "/" {
 		return "", fmt.Errorf("下载地址不在更新通道内，已拒绝")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
-	if err != nil {
-		return "", err
+
+	client := updateHTTPClient(30 * time.Second)
+	// 校验清单（直连失败自动走 API/镜像）；旧版本发布没有该文件时跳过校验
+	expect, hasSum := fetchChecksum(ctx, downloadURL)
+
+	sources := []updateSource{{"GitHub 直连", downloadURL, nil}}
+	if id, ok := githubAssetID(ctx, client, tag, name); ok {
+		sources = append(sources, updateSource{"GitHub API 通道",
+			fmt.Sprintf("https://api.github.com/repos/%s/releases/assets/%d", updateRepo, id),
+			http.Header{"Accept": {"application/octet-stream"}}})
 	}
-	client := &http.Client{Timeout: 0} // 安装包可能很大，不设总时长
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("下载失败: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("下载服务器返回 %d", resp.StatusCode)
-	}
+	sources = append(sources, updateSource{"gh-proxy 镜像", "https://gh-proxy.com/" + downloadURL, nil})
 
 	dir, err := updateCacheDir()
 	if err != nil {
 		return "", err
 	}
-	name := filepath.Base(u.Path)
-	if name == "" || name == "." || name == "/" {
-		return "", fmt.Errorf("下载地址缺少文件名")
-	}
 	dst := filepath.Join(dir, name)
+
+	var errs []string
+	for _, src := range sources {
+		core.EmitEvent(core.EventUpdateProgress, map[string]any{"stage": "connecting", "source": src.label})
+		written, sum, derr := downloadUpdateFile(ctx, client, src, dst)
+		if derr != nil {
+			errs = append(errs, src.label+": "+derr.Error())
+			continue
+		}
+		core.EmitEvent(core.EventUpdateProgress, map[string]any{
+			"stage": "verifying", "downloaded": written, "total": written, "percent": 100,
+		})
+		if hasSum && !strings.EqualFold(expect, sum) {
+			_ = os.Remove(dst)
+			errs = append(errs, src.label+": 校验失败（安装包 sha256 与发布清单不符）")
+			continue
+		}
+		core.EmitEvent(core.EventUpdateProgress, map[string]any{
+			"stage": "done", "downloaded": written, "total": written, "percent": 100,
+		})
+		return dst, nil
+	}
+	return "", fmt.Errorf("下载失败（已尝试 %d 条通道）：%s", len(sources), strings.Join(errs, "；"))
+}
+
+// downloadUpdateFile 从一条通道下载安装包到 dst，边下边推送进度并返回 sha256。
+func downloadUpdateFile(ctx context.Context, client *http.Client, src updateSource, dst string) (int64, string, error) {
+	resp, err := doUpdateRequest(ctx, client, src.url, src.header, 1)
+	if err != nil {
+		return 0, "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, "", fmt.Errorf("下载服务器返回 %d", resp.StatusCode)
+	}
 	f, err := os.Create(dst)
 	if err != nil {
-		return "", err
+		return 0, "", err
 	}
-	defer f.Close()
-
-	// 带进度写盘：按累计字节节流推送 update:progress 事件（≥1% 或 ≥2MB）
 	total := resp.ContentLength
 	var written int64
 	lastEmit, lastBytes := int64(-1), int64(-1)
@@ -237,8 +355,9 @@ func (s *SystemAPI) DownloadUpdate(ctx context.Context, downloadURL string) (str
 		if n > 0 {
 			written += int64(n)
 			if _, werr := f.Write(buf[:n]); werr != nil {
+				_ = f.Close()
 				_ = os.Remove(dst)
-				return "", fmt.Errorf("写盘失败: %w", werr)
+				return 0, "", fmt.Errorf("写盘失败: %w", werr)
 			}
 			_, _ = hash.Write(buf[:n])
 			if total > 0 {
@@ -255,43 +374,21 @@ func (s *SystemAPI) DownloadUpdate(ctx context.Context, downloadURL string) (str
 			break
 		}
 		if rerr != nil {
+			_ = f.Close()
 			_ = os.Remove(dst)
-			return "", fmt.Errorf("下载中断: %w", rerr)
+			return 0, "", fmt.Errorf("下载中断: %w", rerr)
 		}
 	}
-	core.EmitEvent(core.EventUpdateProgress, map[string]any{
-		"stage": "verifying", "downloaded": written, "total": total, "percent": 100,
-	})
-
-	// sha256 校验：与 Release 内 checksums.txt 比对；旧版本发布没有该文件时跳过
-	if expect, ok := fetchChecksum(u.Path); ok {
-		if !strings.EqualFold(expect, hex.EncodeToString(hash.Sum(nil))) {
-			_ = os.Remove(dst)
-			return "", fmt.Errorf("校验失败：安装包 sha256 与发布清单不符")
-		}
+	if cerr := f.Close(); cerr != nil {
+		_ = os.Remove(dst)
+		return 0, "", fmt.Errorf("写盘失败: %w", cerr)
 	}
-	core.EmitEvent(core.EventUpdateProgress, map[string]any{
-		"stage": "done", "downloaded": written, "total": total, "percent": 100,
-	})
-	return dst, nil
+	return written, hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-// fetchChecksum 从同通道下载 checksums.txt 并返回 filename 对应的 sha256。
-// checksums.txt 与安装包同目录：/releases/download/<tag>/checksums.txt。
-func fetchChecksum(assetPath string) (string, bool) {
-	base := strings.TrimSuffix(assetPath, "/"+filepath.Base(assetPath))
-	sumURL := "https://github.com/" + updateRepo + base + "/checksums.txt"
-	req, err := http.NewRequest(http.MethodGet, sumURL, nil)
-	if err != nil {
-		return "", false
-	}
-	resp, err := (&http.Client{Timeout: updateCheckTimeout}).Do(req)
-	if err != nil || resp.StatusCode != http.StatusOK {
-		return "", false
-	}
-	defer resp.Body.Close()
-	baseName := filepath.Base(assetPath)
-	for _, line := range strings.Split(readAllString(resp.Body), "\n") {
+// parseChecksumText 从 checksums.txt 内容中找出 baseName 对应的 sha256。
+func parseChecksumText(text, baseName string) (string, bool) {
+	for _, line := range strings.Split(text, "\n") {
 		fields := strings.Fields(strings.TrimSpace(line))
 		// 兼容 "sha256sum  file" 与 "<hash>  file" 两种格式
 		if len(fields) >= 2 && strings.EqualFold(fields[len(fields)-1], baseName) {
@@ -299,6 +396,45 @@ func fetchChecksum(assetPath string) (string, bool) {
 			if len(fields) >= 3 && (strings.EqualFold(h, "sha256") || strings.HasPrefix(strings.ToLower(h), "sha256")) {
 				h = fields[1]
 			}
+			return h, true
+		}
+	}
+	return "", false
+}
+
+// fetchChecksum 从同通道下载 checksums.txt 并返回 filename 对应的 sha256。
+// checksums.txt 与安装包同目录：/releases/download/<tag>/checksums.txt；
+// 与安装包一样支持直连失败后走 GitHub API 资产通道、gh-proxy 镜像。
+func fetchChecksum(ctx context.Context, assetURL string) (string, bool) {
+	u, err := url.Parse(assetURL)
+	if err != nil || u.Path == "" {
+		return "", false
+	}
+	client := updateHTTPClient(updateCheckTimeout)
+	baseName := path.Base(u.Path)
+	sumURL := strings.TrimSuffix(assetURL, "/"+baseName) + "/checksums.txt"
+
+	cands := []updateSource{{"GitHub 直连", sumURL, nil}}
+	if tag, _, ok := parseReleaseDownload(assetURL); ok {
+		if id, ok := githubAssetID(ctx, client, tag, "checksums.txt"); ok {
+			cands = append(cands, updateSource{"GitHub API 通道",
+				fmt.Sprintf("https://api.github.com/repos/%s/releases/assets/%d", updateRepo, id),
+				http.Header{"Accept": {"application/octet-stream"}}})
+		}
+		cands = append(cands, updateSource{"gh-proxy 镜像", "https://gh-proxy.com/" + sumURL, nil})
+	}
+	for _, c := range cands {
+		resp, err := doUpdateRequest(ctx, client, c.url, c.header, 2)
+		if err != nil {
+			continue
+		}
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			continue
+		}
+		body := readAllString(resp.Body)
+		resp.Body.Close()
+		if h, ok := parseChecksumText(body, baseName); ok {
 			return h, true
 		}
 	}
@@ -317,7 +453,7 @@ func (s *SystemAPI) SendTestNotify(ctx context.Context) error {
 }
 
 // SessionArchiveNow 立即执行一轮会话自动归档，返回本次归档数量
-//（设置页「立即归档」按钮入口；不受定时开关限制）
+// （设置页「立即归档」按钮入口；不受定时开关限制）
 func (s *SystemAPI) SessionArchiveNow(ctx context.Context) (int64, error) {
 	return s.service.Scheduler().RunSessionArchiveNow()
 }
@@ -326,7 +462,10 @@ func (s *SystemAPI) SessionArchiveNow(ctx context.Context) (int64, error) {
 // 优先可自动安装的产物（darwin: .app zip；windows: 便携 exe），其次手动安装的（dmg / NSIS 安装器）。
 func pickUpdateAsset(assets []ghAsset, goos, goarch string) *ghAsset {
 	// 每平台按优先级排列的 (扩展名, 是否排除安装器) 组合
-	type want struct{ ext string; noInstaller bool }
+	type want struct {
+		ext         string
+		noInstaller bool
+	}
 	var prefs []want
 	switch goos {
 	case "darwin":

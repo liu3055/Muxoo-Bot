@@ -62,6 +62,9 @@
   logged out, the previous login backup is restored automatically, the client restarted, and the target
   account flagged as "re-login required" with a prompt to scan again
 
+- Auto-update downloads now fall back across multiple channels: when direct github.com times out or is
+  reset, it retries via the GitHub API asset endpoint and the gh-proxy mirror; checksums.txt uses the same
+  fallback chain, fixing "download failed: dial tcp ... timeout" on flaky networks
 ### v1.0.22
 
 **Fixes: switching robustness + selected sessions sync back into the original session**
