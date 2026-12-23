@@ -34,12 +34,12 @@
 - The account list now includes such accounts with a `Client only` tag: view details, query credits,
   switch the official client to them, and delete them (deleting also removes the wbcreds file; accounts
   present in both the pool and wbcreds still appear once, never duplicated)
-- Client-only accounts are isolated from the gateway pool: excluded from gateway selection/forwarding,
-  `/healthz` and gateway status stats, and the tray "account pool" count. Account actions stay identical
-  to regular accounts — instant check-in, disable/enable, travel/keepalive/growth tasks, batch tasks,
-  balance patrol and refresh, earned-credit details, official usage, daily reports and MCP quota
-  summaries all include them; credentials are read from and refreshed back to their own `wbcreds`
-  files, never written into or overwriting the account-pool directory
+- Client-only accounts (credentials live in `wbcreds`, not in the account-pool directory) have the same
+  rights as regular accounts: included in gateway selection/forwarding, `/healthz` and gateway status
+  stats, and the tray "account pool" count. Instant check-in, disable/enable, travel/keepalive/growth
+  tasks, batch tasks, balance patrol and refresh, earned-credit details, official usage, daily reports
+  and MCP quota summaries all include them; credentials are read from and refreshed back to their own
+  `wbcreds` files, never written into or overwriting the account-pool directory
 - A successful official-client QR authorization now broadcasts an account-change event so the list
   updates without restarting; on-screen notes were updated accordingly
 - Fixed switching to a "client only" account being rejected as a cross-channel switch: the official

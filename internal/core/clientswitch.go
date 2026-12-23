@@ -539,9 +539,10 @@ func (s *Service) clientSwitchAccount(uid string, selected map[string]bool) erro
 	}
 	if sameAccount {
 		switchStep("refresh", "目标账号已是官方客户端当前登录账号，跳过凭证刷新与登录位重写")
-	} else if pre.CurrentUID == "" && s.HasWorkBuddyClientCred(uid) {
-		// 登录位不存在/读不到当前账号（客户端刚自行登出、登录位被删）：此时旧快照很可能
-		// 已被客户端刷新轮换作废，优先用官方客户端授权凭证（wbcreds）而不是过期快照。
+	// 登录位不存在/读不到当前账号（客户端刚自行登出、登录位被删）：旧快照很可能
+	// 已被客户端刷新轮换作废，通常优先用官方客户端授权凭证（wbcreds）；但若快照比 wbcreds
+	// 更新（客户端最后刷新后由看护补存），则让给下面的 snapshot 分支用更新的快照。
+	} else if pre.CurrentUID == "" && s.HasWorkBuddyClientCred(uid) && !(hasSnap && !wbNewer) {
 		wb, _, werr := s.LoadWorkBuddyClientCred(uid)
 		if werr != nil || wb == nil {
 			return fmt.Errorf("读取官方客户端授权凭证失败: %v", werr)

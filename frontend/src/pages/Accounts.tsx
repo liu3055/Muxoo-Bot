@@ -468,7 +468,7 @@ export default function Accounts() {
             if (res.realm === "workbuddy") {
               toast.success(
                 res.updated ? t("官方客户端凭证已更新") : t("官方客户端授权成功"),
-                `${res.nickname || res.uid} ${t("已保存官方客户端登录凭证（仅客户端，不参与网关选号），可在账号列表直接切换")}`,
+                `${res.nickname || res.uid} ${t("已保存官方客户端登录凭证（仅客户端），网关选号/转发与账号操作均与普通账号一致")}`,
               );
             } else {
               toast.success(res.updated ? t("凭证已更新") : t("登录成功"), `${res.nickname || res.uid} ${t("已加入账号池")}`);
@@ -1117,7 +1117,7 @@ export default function Accounts() {
                             <span
                               className="chip"
                               style={{ marginLeft: 6 }}
-                              data-tip={t("仅官方客户端登录授权（不在网关账号池）：不参与网关选号/转发；签到、保活、查余额等账号操作与普通账号一致，可点右侧「设为客户端登录」切换")}
+                              data-tip={t("仅保存了官方客户端登录凭证（wbcreds，workbuddy.cn 域）：网关选号/转发、签到、保活、查余额等均与普通账号一致，可点右侧「设为客户端登录」切换")}
                             >
                               {t("仅客户端")}
                             </span>
@@ -1237,7 +1237,7 @@ export default function Accounts() {
                 <KV k="昵称" v={detail.nickname || "—"} />
                 <KV k="企业 ID" v={detail.enterpriseId || "—"} />
                 <KV k="状态" v={STATUS_BADGE[detail.status] ? t(STATUS_BADGE[detail.status]!.text) : detail.status} />
-                {detail.clientOnly && <KV k="账号类型" v={t("仅官方客户端（不在网关账号池，不参与选号/转发；签到等账号操作正常）")} />}
+                {detail.clientOnly && <KV k="账号类型" v={t("仅官方客户端（凭证存于 wbcreds；网关选号/转发、签到等均与普通账号一致）")} />}
                 <KV k="access token" v={detail.hasToken ? t("存在") : t("缺失")} />
                 <KV k="refresh token" v={detail.hasRefresh ? t("存在") : t("缺失")} />
                 <KV k="有效期" v={detail.tokenExpiry || t("凭证未提供")} />

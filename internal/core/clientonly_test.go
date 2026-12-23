@@ -1,6 +1,8 @@
 package core
 
 import (
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -89,14 +91,14 @@ func TestAccountsIncludeClientOnlyAndExcludeFromPool(t *testing.T) {
 	}
 }
 
-// 仅客户端账号：不参与网关选号，但账号任务（签到等）按普通账号参与，凭证走 wbcreds。
+// 仅客户端账号：与池账号同权——网关选号、账号任务（签到等）都参与，凭证走 wbcreds。
 func TestClientOnlyAccountUsesWorkBuddyCredForTasks(t *testing.T) {
 	svc := newTestService(t)
 	seedWorkBuddyCred(t, svc, "wb-only-1", "仅客户端账号", 30*24*time.Hour) // 有效期充足：不触发临期续期，直接签到
 
-	// 网关选号仍只从账号池取号：仅客户端账号不会被选中
-	if a, ok := svc.gateway.pickAccount(); ok {
-		t.Fatalf("网关不应选中仅客户端账号: %+v", a)
+	// 网关选号与池账号一致：仅客户端账号也在候选中
+	if a, ok := svc.gateway.pickAccount(); !ok || a.UID != "wb-only-1" {
+		t.Fatalf("网关应能选中仅客户端账号: ok=%v %+v", ok, a)
 	}
 
 	var checkinAuth string
@@ -132,6 +134,63 @@ func TestClientOnlyAccountUsesWorkBuddyCredForTasks(t *testing.T) {
 	run = sch.RunFor(TaskCheckin, "manual", []string{"wb-only-1"})
 	if run.Total != 1 || run.Success != 1 {
 		t.Fatalf("点名仅客户端账号应正常执行: %+v", run)
+	}
+}
+
+// 仅客户端账号（wbcreds）参与网关聊天选号与转发：转发使用 wbcreds 凭证（workbuddy.cn 域），
+// 健康统计也计入。
+func TestGatewayChatViaClientOnlyAccount(t *testing.T) {
+	svc := newTestService(t)
+	seedWorkBuddyCred(t, svc, "wb-only-1", "仅客户端账号", 30*24*time.Hour)
+	var gotAuth string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, upstreamChatPath) {
+			http.Error(w, "unexpected path", http.StatusNotFound)
+			return
+		}
+		gotAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "text/event-stream")
+		fl := w.(http.Flusher)
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+		fl.Flush()
+	}))
+	defer up.Close()
+	svc.gateway.up.baseWorkBuddy = up.URL
+	if err := svc.gateway.Start("127.0.0.1:0"); err != nil {
+		t.Fatalf("网关启动失败: %v", err)
+	}
+	t.Cleanup(func() { _ = svc.gateway.Stop() })
+	base := "http://" + svc.gateway.Addr()
+
+	// 健康统计包含仅客户端账号
+	resp, err := http.Get(base + "/healthz")
+	if err != nil {
+		t.Fatalf("healthz 失败: %v", err)
+	}
+	var health struct {
+		Accounts struct {
+			Total  int `json:"total"`
+			Online int `json:"online"`
+		} `json:"accounts"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&health)
+	resp.Body.Close()
+	if health.Accounts.Total != 1 || health.Accounts.Online != 1 {
+		t.Fatalf("healthz 应统计仅客户端账号: %+v", health)
+	}
+
+	res := postChat(t, base, svc.GetConfig().APIKey, `{"model":"glm-5.2","messages":[{"role":"user","content":"hi"}]}`)
+	defer res.Body.Close()
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("仅客户端账号转发失败: %d %s", res.StatusCode, body)
+	}
+	if gotAuth != "Bearer at-wb-wb-only-1" {
+		t.Fatalf("网关转发未使用 wbcreds 凭证: %q", gotAuth)
+	}
+	if !strings.Contains(string(body), "hi") {
+		t.Fatalf("响应未中继上游内容: %s", body)
 	}
 }
 

@@ -17,8 +17,8 @@ import (
 //
 // 这里单独保存通过「官方客户端」扫码通道（workbuddy.cn 设备授权）取得的凭证：
 //   - 切号时写入官方登录位；
-//   - 账号任务（签到/旅行/保活/成长/查余额/用量）按账号来源读取它，刷新后的 token 也写回这里；
-//   - 不覆盖账号池凭证，也不参与网关选号/转发（网关仍只使用账号池 auth_dir 里的凭证）。
+//   - 与账号池账号同权：网关选号/转发、签到/旅行/保活/成长/查余额/用量都按账号来源读取它，
+//     刷新后的 token 也写回这里；不覆盖账号池凭证，也不写入账号池目录（auth_dir）。
 
 func (s *Service) workBuddyCredsDir() string {
 	return filepath.Join(filepath.Dir(s.ConfigPath()), "wbcreds")

@@ -270,7 +270,7 @@ func (a *AccountsAPI) StartOAuth(ctx context.Context, region string) (*OAuthHint
 	if realm == "workbuddy" {
 		note = "用手机扫弹窗内二维码完成官方授权后，会保存该账号的【官方客户端登录凭证】" +
 			"（workbuddy.cn 域，用于一键切换 WorkBuddy 5.13+ 客户端登录账号）；" +
-			"该账号会显示在账号列表并标注「仅客户端」：不参与网关选号/转发，签到、保活、查余额等账号操作与普通账号一致。" +
+			"该账号会显示在账号列表并标注「仅客户端」：网关选号/转发、签到、保活、查余额等均与普通账号一致。" +
 			"如果该账号已在账号池中，只补充/更新客户端凭证，不会覆盖账号池凭证。"
 	}
 	return &OAuthHint{
@@ -324,6 +324,11 @@ func (a *AccountsAPI) PollOAuth(ctx context.Context, region string, globalRegion
 		if err := a.service.SaveWorkBuddyClientCred(poll.Cred, poll.Nickname); err != nil {
 			return nil, fmt.Errorf("保存官方客户端凭证失败: %w", err)
 		}
+		// 重新扫码授权成功：解除该账号之前的「需重新登录」标记，恢复在线状态
+		a.service.Store().MutateAccountState(poll.Cred.UID, func(st *core.AccountState) {
+			st.NeedsRelogin = false
+			st.Note = ""
+		})
 		a.mu.Lock()
 		delete(a.logins, region)
 		a.mu.Unlock()
@@ -334,7 +339,7 @@ func (a *AccountsAPI) PollOAuth(ctx context.Context, region string, globalRegion
 		return &OAuthPollResult{
 			Status: "success", UID: poll.Cred.UID, Nickname: poll.Nickname,
 			Realm: "workbuddy", Updated: existed,
-			Note: "已保存官方客户端登录凭证，账号列表已显示该账号（标注「仅客户端」，不参与网关选号/转发；签到、保活、查余额等操作正常）；点「设为客户端登录」即可切换到它",
+			Note: "已保存官方客户端登录凭证，账号列表已显示该账号（标注「仅客户端」，网关选号/转发、签到、保活、查余额等均与普通账号一致）；点「设为客户端登录」即可切换到它",
 		}, nil
 	}
 

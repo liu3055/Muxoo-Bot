@@ -131,8 +131,8 @@ func (t *tray) show() {
 
 // refresh 用真实运行态重写托盘文案
 func (t *tray) refresh() {
-	// 菜单项「账号池」只统计池账号；仅官方客户端授权账号（wbcreds）不计入账号池
-	accounts := t.svc.PoolAccounts()
+	// 托盘账号池统计包含仅官方客户端授权账号（wbcreds）：它们同样参与网关选号/转发与账号任务
+	accounts := t.svc.Accounts()
 
 	t.mu.Lock()
 	t.gateway.SetLabel(gatewayLabel(t.svc.IsRunning(), t.svc.GetConfig().Listen))

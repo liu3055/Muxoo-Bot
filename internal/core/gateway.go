@@ -152,8 +152,8 @@ func (g *Gateway) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	if running {
 		uptime = time.Since(startedAt).Round(time.Second).String()
 	}
-	// 只统计账号池账号：仅官方客户端授权账号（wbcreds）不参与网关选号，不能算作可用账号
-	accounts := g.svc.PoolAccounts()
+	// 统计全部在线账号：仅官方客户端授权账号（wbcreds）与账号池账号一样参与网关选号/转发
+	accounts := g.svc.Accounts()
 	online := 0
 	for _, a := range accounts {
 		if a.Status == "online" {
@@ -459,7 +459,7 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			break
 		}
-		c, cerr := LoadUpstreamCred(g.svc.AuthDir(), a.Credential)
+		c, cerr := g.svc.AccountCred(a)
 		if cerr != nil {
 			exclude[a.UID] = true
 			lastStatus, lastMsg = http.StatusBadGateway, "账号 "+a.UID+" 凭证读取失败: "+cerr.Error()
@@ -505,7 +505,7 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request) {
 			// 401：先用 refreshToken 换新 token，重试同账号一次
 			if kind == upErrSessionDead && !refreshed[a.UID] && strings.TrimSpace(c.RefreshToken) != "" {
 				if nc, rerr := g.up.refreshToken(c); rerr == nil {
-					if serr := SaveUpstreamCred(g.svc.AuthDir(), a.Credential, nc); serr == nil {
+					if serr := g.svc.SaveAccountCred(a, nc); serr == nil {
 						refreshed[a.UID] = true
 						// 清掉刚落的 401 冷却，让账号可被重新选中参与重试；
 						// 若重试仍失败，会再次被 applyUpstreamFailure 冷却
@@ -722,8 +722,8 @@ func (g *Gateway) pickAccountExcluding(exclude map[string]bool) (Account, bool) 
 func (g *Gateway) pickAccountSticky(sessionID, model string, exclude map[string]bool) (Account, bool) {
 	cfg := g.svc.GetConfig()
 	candidates := make([]Account, 0, 8)
-	// 只从账号池选号：仅官方客户端授权账号（wbcreds）不参与网关转发
-	for _, a := range g.svc.PoolAccounts() {
+	// 账号池账号 + 仅官方客户端授权账号（wbcreds）一视同仁：都可在网关被选号/转发
+	for _, a := range g.svc.Accounts() {
 		if exclude != nil && exclude[a.UID] {
 			continue
 		}

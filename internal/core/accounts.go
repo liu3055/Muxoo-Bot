@@ -31,8 +31,8 @@ type Credential struct {
 	// EncAuth token 字段为官方客户端加密信封（{"$wbEncrypted":1,...}）：
 	// 存在但 BuddyBot 读不出明文，无法用于网关调用 / 账号池接入。
 	EncAuth bool
-	// ClientOnly 该凭证来自官方客户端域凭证目录（wbcreds/）：只用于切换官方客户端登录，
-	// 不在账号池（auth_dir）中，不参与网关选号与池任务。
+	// ClientOnly 该凭证来自官方客户端域凭证目录（wbcreds/）：不在账号池目录（auth_dir）中，
+	// 但与其他账号同权：参与网关选号/转发、签到/保活等全部功能（凭证由 AccountCred 从 wbcreds 读取）。
 	ClientOnly bool
 }
 
@@ -216,7 +216,7 @@ type Account struct {
 	CreditsExpireDay    string  `json:"creditsExpireDay,omitempty"`    // 最早积分到期日（YYYY-MM-DD，来自真实余额巡检）
 	CreditsExpireRemain float64 `json:"creditsExpireRemain,omitempty"` // 该到期日的剩余积分
 	Note                string  `json:"note,omitempty"`
-	ClientOnly          bool    `json:"clientOnly,omitempty"`    // true = 仅官方客户端登录授权（wbcreds），不在网关账号池、不参与网关选号/转发
+	ClientOnly          bool    `json:"clientOnly,omitempty"`    // true = 仅官方客户端登录授权（wbcreds），不在账号池目录但同权参与网关/任务/切号
 	HasClientCred       bool    `json:"hasClientCred,omitempty"` // true = 同时保存了官方客户端域凭证（wbcreds），可直接切到该账号
 }
 
@@ -328,7 +328,7 @@ func BuildAccounts(creds []Credential, store *Store, tracker *inflightTracker) [
 			a.Note = st.Note
 		}
 		if c.ClientOnly && a.Note == "" {
-			a.Note = "仅保存了官方客户端登录凭证（workbuddy.cn 域）——不参与网关选号/转发；签到、旅行、保活、查余额等账号操作正常参与，可直接设为官方客户端登录账号"
+			a.Note = "仅保存了官方客户端登录凭证（workbuddy.cn 域，存于 wbcreds）：网关选号/转发、签到、旅行、保活、查余额等均与普通账号一致；可直接设为官方客户端登录账号"
 		}
 		out = append(out, a)
 	}

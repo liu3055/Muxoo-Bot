@@ -425,7 +425,7 @@ func (s *Service) AgentBackupRoot() string {
 
 // Accounts 当前账号列表：账号池凭证（auth_dir）+ 仅官方客户端授权账号（wbcreds）合并，
 // 再并入本地运行态。同一 uid 同时存在于两处时只出现一次（以账号池凭证为准）。
-// 注意：网关选号、签到/保活等池功能应使用 PoolAccounts()，避免把仅客户端账号当作池账号。
+// 网关选号/转发、签到/保活等全部功能都使用该列表；凭证读取用 AccountCred 按来源分流。
 func (s *Service) Accounts() []Account {
 	pool := LoadCredentials(s.GetConfig().AuthDir)
 	wb := s.LoadWorkBuddyClientCreds()
@@ -455,8 +455,8 @@ func (s *Service) Accounts() []Account {
 	return out
 }
 
-// PoolAccounts 账号池账号：仅 auth_dir 下的凭证文件，不含仅官方客户端授权账号（wbcreds）。
-// 网关选号/健康统计、定时任务、余额巡检、用量与报表等池功能只应使用池账号。
+// PoolAccounts 仅账号池目录（auth_dir）下的凭证账号，不含仅官方客户端授权账号（wbcreds）。
+// 仅用于必须严格区分「账号池文件」的场景（如凭证导出）；网关选号/任务等一律使用 Accounts()。
 func (s *Service) PoolAccounts() []Account {
 	return BuildAccounts(LoadCredentials(s.GetConfig().AuthDir), s.store, s.tracker)
 }
