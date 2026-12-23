@@ -822,6 +822,7 @@ func (s *Service) clientSwitchAccount(uid string, selected map[string]bool) erro
 		return fmt.Errorf("登录文件已写入，但客户端启动后仍未登录：%w；已回滚到切换前状态并重启客户端（备份在 %s）%s",
 			err, s.clientSwitchBackupDir(), hint)
 	}
+	s.clearAccountReloginAfterLogin(uid)
 	// 切换成功：客户端此时可能已把登录位改写为它自己刷新后的最新一代（加密信封），
 	// 立即抓一份作为该账号的登录快照，供下次切回使用。
 	if raw, rerr := os.ReadFile(pre.OfficialAuthFile); rerr == nil && len(raw) > 0 {
@@ -930,6 +931,17 @@ func (s *Service) recoverAfterPostSwitchLogout(uid, authFile, backup, credSource
 
 // retrySwitchWithWorkBuddyCred 快照失效时的自动重试：用账号的官方客户端域凭证
 // （wbcreds，workbuddy.cn 域）重写登录位并重启客户端、确认登录成功。
+// clearAccountReloginAfterLogin 客户端登录验证成功后清除该账号此前残留的「需重新登录」标记。
+// 典型场景：旧凭证刷新被拒（12153）时标了 needsRelogin，后来通过快照/wbcreds 切换或重新授权
+// 已成功登录，但旧实现只在池凭证续期分支清标记，导致账号一直显示「需重新登录」。
+func (s *Service) clearAccountReloginAfterLogin(uid string) {
+	s.Store().MutateAccountState(uid, func(st *AccountState) {
+		st.NeedsRelogin = false
+		st.Note = ""
+	})
+	EmitEvent(EventAccountStatus, map[string]any{"uid": uid, "status": "online"})
+}
+
 func (s *Service) retrySwitchWithWorkBuddyCred(pre *ClientSwitchPrecheck, acc Account, uid string) error {
 	wb, _, err := s.LoadWorkBuddyClientCred(uid)
 	if err != nil || wb == nil {
@@ -957,6 +969,7 @@ func (s *Service) retrySwitchWithWorkBuddyCred(pre *ClientSwitchPrecheck, acc Ac
 	if err := verifyClientSession(pre.OfficialAuthFile, uid, clientVerifyWaitAfterStart); err != nil {
 		return err
 	}
+	s.clearAccountReloginAfterLogin(uid)
 	if raw, rerr := os.ReadFile(pre.OfficialAuthFile); rerr == nil && len(raw) > 0 {
 		s.saveOfficialSessionSnapshot(uid, raw)
 	}

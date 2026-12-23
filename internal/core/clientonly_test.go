@@ -412,3 +412,31 @@ func TestKeepaliveRefreshesFreshWorkBuddyCredDespiteOldSnapshot(t *testing.T) {
 		t.Fatal("保活刷新不应改动官方登录快照")
 	}
 }
+
+// 保活成功（凭证仍有效、余额查询成功）时应清掉此前残留的「需重新登录」标记。
+func TestKeepaliveSuccessClearsStaleReloginFlag(t *testing.T) {
+	svc := newTestService(t)
+	const uid = "wb-stale-flag"
+	seedWorkBuddyCred(t, svc, uid, "仅客户端账号", 600*time.Hour) // 有效期充足，走「未刷新」分支
+	svc.Store().MutateAccountState(uid, func(st *AccountState) {
+		st.NeedsRelogin = true
+		st.Note = "refresh token 被服务端拒绝，需重新授权登录"
+	})
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{}}`))
+	}))
+	defer up.Close()
+	sch := NewScheduler(svc)
+	sch.up.baseCN, sch.up.baseGlobal, sch.up.baseWorkBuddy = up.URL, up.URL, up.URL
+	sch.up.billingCN, sch.up.billingGlobal = up.URL, up.URL
+
+	acc, _ := svc.FindAccount(uid)
+	det := sch.doKeepalive(acc)
+	if det.Status != TaskSuccess {
+		t.Fatalf("保活应成功: %+v", det)
+	}
+	if st := svc.Store().AccountState(uid); st.NeedsRelogin || st.Note != "" {
+		t.Fatalf("保活成功后应清除需重新登录标记: %+v", st)
+	}
+}

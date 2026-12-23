@@ -79,15 +79,15 @@ type Scheduler struct {
 	svc *Service
 	up  *upstreamClient
 
-	mu         sync.Mutex
-	cancel     context.CancelFunc
-	running    bool
-	fired      map[string]string // 任务类型 → 最近触发标记 "2006-01-02 15"
-	busy       map[string]bool   // 任务类型 → 正在执行
-	history    []TaskRun         // 最近若干次运行
-	lastRun    *TaskRun
-	adoptTried map[string]string // uid → 当日已判定领养门槛未达（CST 日期）
-	lastRefresh time.Time        // 定时刷新：上次执行时刻（零值 = 尚未执行）
+	mu             sync.Mutex
+	cancel         context.CancelFunc
+	running        bool
+	fired          map[string]string // 任务类型 → 最近触发标记 "2006-01-02 15"
+	busy           map[string]bool   // 任务类型 → 正在执行
+	history        []TaskRun         // 最近若干次运行
+	lastRun        *TaskRun
+	adoptTried     map[string]string // uid → 当日已判定领养门槛未达（CST 日期）
+	lastRefresh    time.Time         // 定时刷新：上次执行时刻（零值 = 尚未执行）
 	creditNotified map[string]string // uid → 最近一次积分预警通知的标记（CST 日期，防重复提醒）
 }
 
@@ -107,12 +107,12 @@ func travelDay(t time.Time) string { return t.In(cstZone).Format("2006-01-02") }
 // NewScheduler 创建调度器
 func NewScheduler(svc *Service) *Scheduler {
 	return &Scheduler{
-		svc:        svc,
-		up:         newUpstreamClient(),
-		fired:      map[string]string{},
-		busy:       map[string]bool{},
-		history:    []TaskRun{},
-		adoptTried: map[string]string{},
+		svc:            svc,
+		up:             newUpstreamClient(),
+		fired:          map[string]string{},
+		busy:           map[string]bool{},
+		history:        []TaskRun{},
+		adoptTried:     map[string]string{},
 		creditNotified: map[string]string{},
 	}
 }
@@ -784,6 +784,14 @@ func (s *Scheduler) doKeepalive(a Account) TaskRunDetail {
 			}
 			if note := s.refreshModels(a, cred); note != "" {
 				msg += "；" + note
+			}
+			// 凭证仍可用（余额/模型查询成功，未触发 401）：此前残留的「需重新登录」标记可清掉
+			if st := s.svc.Store().AccountState(a.UID); st.NeedsRelogin {
+				s.svc.Store().MutateAccountState(a.UID, func(st2 *AccountState) {
+					st2.NeedsRelogin = false
+					st2.Note = ""
+				})
+				EmitEvent(EventAccountStatus, map[string]any{"uid": a.UID, "status": "online"})
 			}
 			return TaskRunDetail{UID: a.UID, Status: TaskSuccess, Message: msg}
 		}
