@@ -929,48 +929,6 @@ export default function Accounts() {
         </div>
       )}
 
-      {/* 官方登录位备份（切换时自动生成）：一键恢复到备份时的登录 */}
-      {switchBackups.length > 0 && (
-        <div className="card" style={{ marginBottom: 14 }}>
-          <div className="card-h">
-            <div>
-              <h3>
-                <MonitorSmartphone size={14} strokeWidth={2} style={{ verticalAlign: "-2px", marginRight: 6 }} />
-                {t("官方登录备份")}
-              </h3>
-              <div className="sub">{t("客户端切换时自动备份官方登录文件；客户端被登出或切换失败后，可恢复到备份时的登录")}</div>
-            </div>
-          </div>
-          <div className="card-b" style={{ maxHeight: 200, overflow: "auto" }}>
-            {switchBackups.map((b) => {
-              const name = String(b.name ?? "");
-              return (
-                <div key={name} className="backup-row">
-                  <span className="bn">{name}</span>
-                  <span className="bt">{String(b.time ?? name)}</span>
-                  <button
-                    className="btn btn-soft sm"
-                    disabled={restoring !== ""}
-                    data-tip={t("写回该备份并重启客户端")}
-                    onClick={() => void restoreSwitchBackup(name)}
-                  >
-                    {restoring === name ? <Loader2 size={13} className="spin" /> : <Upload size={13} strokeWidth={2} />}
-                    {t("恢复")}
-                  </button>
-                  <button
-                    className="btn btn-danger-soft sm"
-                    data-tip={t("删除该备份文件")}
-                    onClick={() => void deleteSwitchBackup(name)}
-                  >
-                    <Trash2 size={13} strokeWidth={2} /> {t("删除")}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
       {list.error && <ErrorBlock message={list.error} onRetry={() => void load()} />}
 
       {lastRun && (
@@ -1220,6 +1178,50 @@ export default function Accounts() {
           </button>
         </div>
       </div>
+
+      {/* 官方登录位备份（切换时自动生成）：一键恢复到备份时的登录；一行两个、中间竖线分隔 */}
+      {switchBackups.length > 0 && (
+        <div className="card" style={{ marginTop: 14 }}>
+          <div className="card-h">
+            <div>
+              <h3>
+                <MonitorSmartphone size={14} strokeWidth={2} style={{ verticalAlign: "-2px", marginRight: 6 }} />
+                {t("官方登录备份")}
+              </h3>
+              <div className="sub">{t("客户端切换时自动备份官方登录文件；客户端被登出或切换失败后，可恢复到备份时的登录")}</div>
+            </div>
+          </div>
+          <div className="card-b" style={{ maxHeight: 200, overflow: "auto" }}>
+            <div className="backup-grid">
+              {switchBackups.map((b) => {
+                const name = String(b.name ?? "");
+                return (
+                  <div key={name} className="backup-row">
+                    <span className="bn">{name}</span>
+                    <span className="bt">{String(b.time ?? name)}</span>
+                    <button
+                      className="btn btn-soft sm"
+                      disabled={restoring !== ""}
+                      data-tip={t("写回该备份并重启客户端")}
+                      onClick={() => void restoreSwitchBackup(name)}
+                    >
+                      {restoring === name ? <Loader2 size={13} className="spin" /> : <Upload size={13} strokeWidth={2} />}
+                      {t("恢复")}
+                    </button>
+                    <button
+                      className="btn btn-danger-soft sm"
+                      data-tip={t("删除该备份文件")}
+                      onClick={() => void deleteSwitchBackup(name)}
+                    >
+                      <Trash2 size={13} strokeWidth={2} /> {t("删除")}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
 
       {detail && createPortal(
         <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && setDetail(null)}>
