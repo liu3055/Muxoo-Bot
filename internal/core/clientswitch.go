@@ -211,10 +211,11 @@ func (s *Service) ClientSwitchPrecheck(uid string) (*ClientSwitchPrecheck, error
 			pre.Sessions = clientLocalSessionsAt(workbuddyRoot(), pre.CurrentUID)
 		}
 	}
-	if pre.OfficialRealm != "" && pre.TargetRealm != "" && pre.OfficialRealm != pre.TargetRealm {
+	if pre.OfficialRealm != "" && pre.TargetRealm != "" &&
+		switchChannel(pre.OfficialRealm) != switchChannel(pre.TargetRealm) {
 		pre.Warnings = joinWarn(pre.Warnings, fmt.Sprintf(
-			"跨通道切换：官方当前为 %s 版，目标账号为 %s 版，已拒绝（请先在官方客户端登录同通道账号）",
-			pre.OfficialRealm, pre.TargetRealm))
+			"跨通道切换：官方当前为%s版，目标账号为%s版，已拒绝（请先在官方客户端登录同通道账号）",
+			switchChannelLabel(pre.OfficialRealm), switchChannelLabel(pre.TargetRealm)))
 	}
 
 	bin, _, ferr := findOfficialClient(s.GetConfig().Inject.ClientPath)
@@ -226,6 +227,25 @@ func (s *Service) ClientSwitchPrecheck(uid string) (*ClientSwitchPrecheck, error
 	}
 	pre.BackupDir = s.clientSwitchBackupDir()
 	return pre, nil
+}
+
+// switchChannel 切号通道归一：cn（账号池旧登录域 codebuddy.cn）与 workbuddy（WorkBuddy 5.13+
+// 官方客户端登录域 workbuddy.cn）同属国内版通道，可以互相切换；只有跨到 global（国际版）才拒绝。
+// 官方当前登录位按 domain 解析出 workbuddy，而账号池里的国内账号 realm 是 cn，直接比较字符串
+// 会把「国内账号 ⇄ 官方客户端」误判成跨通道。
+func switchChannel(realm string) string {
+	if strings.EqualFold(strings.TrimSpace(realm), "global") {
+		return "global"
+	}
+	return "cn"
+}
+
+// switchChannelLabel 通道的中文展示名（用于警告/报错文案）。
+func switchChannelLabel(realm string) string {
+	if switchChannel(realm) == "global" {
+		return "国际"
+	}
+	return "国内"
 }
 
 func joinWarn(a, b string) string {
@@ -293,6 +313,21 @@ func (s *Service) loadOfficialSessionSnapshot(uid string) ([]byte, bool) {
 		return nil, false
 	}
 	return raw, true
+}
+
+// workBuddyCredNewerThanSnapshot 账号的官方客户端域凭证（wbcreds/<uid>.json）是否比官方登录快照
+// （clientswitch/sessions/<uid>.info）更新。两者都可能被官方客户端刷新轮换作废，更新的那份更
+// 可能是当前有效代：例如重新扫码授权后 wbcreds 已更新，而旧快照对应的会话已被官方 revoke。
+func (s *Service) workBuddyCredNewerThanSnapshot(uid string) bool {
+	wbInfo, err := os.Stat(s.workBuddyCredPath(uid))
+	if err != nil {
+		return false
+	}
+	snapInfo, err := os.Stat(s.officialSessionSnapshotPath(uid))
+	if err != nil {
+		return false
+	}
+	return wbInfo.ModTime().After(snapInfo.ModTime())
 }
 
 // officialClientRealmDomain 官方客户端当前登录位使用的认证域：
@@ -485,6 +520,16 @@ func (s *Service) clientSwitchAccount(uid string, selected map[string]bool) erro
 	var cred *UpstreamCred
 	var snapshotPayload []byte // 非空 = 直接写回该账号的官方登录快照原文
 	credSource := ""
+	// 官方登录快照与 wbcreds 都可能因官方客户端刷新轮换而失效：两份都在时优先「更新的那一份」
+	// （更可能是当前有效代）。例如重新扫码授权后 wbcreds 已更新，旧快照对应的会话已被官方 revoke。
+	snapRaw, hasSnap := s.loadOfficialSessionSnapshot(uid)
+	wbNewer := hasSnap && s.workBuddyCredNewerThanSnapshot(uid)
+	useSnapshot := func() {
+		snapshotPayload = snapRaw
+		credSource = "snapshot"
+		switchLog(logDir, "cred source=snapshot target=%s bytes=%d", uid, len(snapRaw))
+		switchStep("refresh", "使用该账号上次离开官方客户端时保存的登录快照（无需刷新账号池凭证）")
+	}
 	if sameAccount {
 		switchStep("refresh", "目标账号已是官方客户端当前登录账号，跳过凭证刷新与登录位重写")
 	} else if pre.CurrentUID == "" && s.HasWorkBuddyClientCred(uid) {
@@ -501,19 +546,21 @@ func (s *Service) clientSwitchAccount(uid string, selected map[string]bool) erro
 		credSource = "wbcreds-no-current"
 		switchLog(logDir, "cred source=wbcreds(no-current) target=%s domain=%s expiresAt=%d", uid, wb.Domain, wb.ExpiresAtUnix)
 		switchStep("refresh", "官方客户端当前未登录，使用该账号的官方客户端授权凭证（workbuddy.cn 域）恢复登录")
-	} else if raw, ok := s.loadOfficialSessionSnapshot(uid); ok {
-		snapshotPayload = raw
-		credSource = "snapshot"
-		switchLog(logDir, "cred source=snapshot target=%s bytes=%d", uid, len(raw))
-		switchStep("refresh", "使用该账号上次离开官方客户端时保存的登录快照（无需刷新账号池凭证）")
+	} else if hasSnap && !wbNewer {
+		useSnapshot()
 	} else if wb, _, werr := s.LoadWorkBuddyClientCred(uid); werr == nil && wb != nil {
 		if wb.UID != "" && wb.UID != uid {
 			return fmt.Errorf("官方客户端授权凭证属于账号 %s，与目标账号 %s 不一致，请重新扫码授权", wb.UID, uid)
+		}
+		if hasSnap {
+			switchLog(logDir, "snapshot older than wbcreds, prefer wbcreds target=%s", uid)
 		}
 		cred = wb
 		credSource = "wbcreds"
 		switchLog(logDir, "cred source=wbcreds target=%s domain=%s expiresAt=%d", uid, wb.Domain, wb.ExpiresAtUnix)
 		switchStep("refresh", "使用该账号的官方客户端授权凭证（workbuddy.cn 域）")
+	} else if hasSnap {
+		useSnapshot()
 	} else {
 		switchStep("refresh", "刷新账号凭证（写入前先续期，拿到未被客户端侧轮换作废的最新令牌）")
 		cred, err = LoadUpstreamCred(s.AuthDir(), acc.Credential)
@@ -1316,8 +1363,9 @@ func (s *Service) ClientRestoreAuthBackup(raw []byte) error {
 		if curErr != nil {
 			return fmt.Errorf("官方登录文件存在但无法解析，为保护现有登录已拒绝恢复")
 		}
-		if curCred.Realm != "" && cred.Realm != "" && curCred.Realm != cred.Realm {
-			return fmt.Errorf("跨通道恢复：官方当前为 %s 版登录，备份为 %s 版，已拒绝", curCred.Realm, cred.Realm)
+		if curCred.Realm != "" && cred.Realm != "" && switchChannel(curCred.Realm) != switchChannel(cred.Realm) {
+			return fmt.Errorf("跨通道恢复：官方当前为%s版登录，备份为%s版，已拒绝",
+				switchChannelLabel(curCred.Realm), switchChannelLabel(cred.Realm))
 		}
 	}
 

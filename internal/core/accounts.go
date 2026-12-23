@@ -131,7 +131,11 @@ func applyAuthFields(c *Credential, access, refresh encString, expires int64, do
 	c.Realm = realm
 }
 
-// resolveRealm 归一化 realm：显式值优先，否则按 domain 后缀推断（workbuddy.ai 家族 = global）
+// resolveRealm 归一化 realm：显式值优先，否则按 domain 后缀推断
+//   - workbuddy.ai 家族 = global（国际版）
+//   - workbuddy.cn 家族 = workbuddy（WorkBuddy 5.13.1+ 官方客户端登录域；
+//     官方登录位文件里没有 realm 字段，漏判会被当成 cn，导致跨通道切换误拒）
+//   - 其余（codebuddy.cn 等）= cn
 func resolveRealm(explicit, domain string) string {
 	if r := strings.TrimSpace(explicit); r != "" {
 		return r
@@ -139,6 +143,9 @@ func resolveRealm(explicit, domain string) string {
 	d := strings.ToLower(strings.TrimSpace(domain))
 	if d == "workbuddy.ai" || strings.HasSuffix(d, ".workbuddy.ai") {
 		return "global"
+	}
+	if d == "workbuddy.cn" || strings.HasSuffix(d, ".workbuddy.cn") {
+		return "workbuddy"
 	}
 	return "cn"
 }

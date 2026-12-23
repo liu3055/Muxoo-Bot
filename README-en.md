@@ -42,6 +42,14 @@
   files, never written into or overwriting the account-pool directory
 - A successful official-client QR authorization now broadcasts an account-change event so the list
   updates without restarting; on-screen notes were updated accordingly
+- Fixed switching to a "client only" account being rejected as a cross-channel switch: the official
+  auth file (`workbuddy.cn` domain) carries no realm field and used to be parsed as `cn`, which was then
+  compared against the target's `workbuddy` realm. `workbuddy` and `cn` now count as the same domestic
+  channel; only switching to `global` is rejected. After the precheck passes, the session picker opens
+  as usual and the selected sessions are cloned/synced to the target account
+- Credential-source tweak: when both an official login snapshot and wbcreds exist for the target, the
+  more recently updated one wins (e.g. after re-authorizing by QR, wbcreds is newer while the old
+  snapshot's session has been revoked), avoiding one failed retry
 
 ### v1.0.22
 
