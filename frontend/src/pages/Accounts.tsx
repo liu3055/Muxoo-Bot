@@ -370,7 +370,9 @@ export default function Accounts() {
   const removeOne = async (acc: Account) => {
     const ok = await confirmDialog({
       title: t("删除账号"),
-      desc: t("将删除凭证文件 {cred}，该账号会立即从池中移除且不可撤销。", { cred: acc.credential }),
+      desc: acc.clientOnly
+        ? t("将删除官方客户端凭证 {cred}，该账号会立即从账号列表移除且不可撤销。", { cred: acc.credential })
+        : t("将删除账号的全部凭证文件（{cred}），该账号会立即从池中移除且不可撤销。", { cred: acc.credential }),
       danger: true,
       confirmText: t("删除"),
     });
@@ -466,7 +468,7 @@ export default function Accounts() {
             if (res.realm === "workbuddy") {
               toast.success(
                 res.updated ? t("官方客户端凭证已更新") : t("官方客户端授权成功"),
-                `${res.nickname || res.uid} ${t("的官方客户端登录凭证已保存，可用于切号")}`,
+                `${res.nickname || res.uid} ${t("已保存官方客户端登录凭证（仅客户端，不参与网关选号），可在账号列表直接切换")}`,
               );
             } else {
               toast.success(res.updated ? t("凭证已更新") : t("登录成功"), `${res.nickname || res.uid} ${t("已加入账号池")}`);
@@ -1109,7 +1111,18 @@ export default function Accounts() {
                         {title.slice(0, 2).toUpperCase()}
                       </span>
                       <div>
-                        <div className="em">{title}</div>
+                        <div className="em">
+                          {title}
+                          {a.clientOnly && (
+                            <span
+                              className="chip"
+                              style={{ marginLeft: 6 }}
+                              data-tip={t("仅官方客户端登录授权（不在账号池）：不参与网关选号与定时任务，可点右侧「设为客户端登录」切换")}
+                            >
+                              {t("仅客户端")}
+                            </span>
+                          )}
+                        </div>
                         <div className="uid">{a.uid} · {a.credential}</div>
                       </div>
                     </div>
@@ -1126,27 +1139,33 @@ export default function Accounts() {
                   <td className="mono">{a.lastActivity || "—"}</td>
                   <td>
                     <div className="flex" style={{ gap: 4 }}>
-                      <button
-                        className="icon-btn"
-                        data-tip={busyTypes.includes("checkin") ? t("签到执行中") : t("立即签到")}
-                        disabled={busyTypes.includes("checkin")}
-                        onClick={() => runTask("checkin", [a.uid])}
-                      >
-                        <Check size={14} strokeWidth={2} />
-                      </button>
-                      <button
-                        className="icon-btn"
-                        data-tip={a.status === "disabled" ? t("启用账号") : t("禁用账号")}
-                        onClick={() => void toggleDisabled(a)}
-                      >
-                        {a.status === "disabled" ? <CircleCheck size={14} strokeWidth={2} /> : <Ban size={14} strokeWidth={2} />}
-                      </button>
+                      {!a.clientOnly && (
+                        <>
+                          <button
+                            className="icon-btn"
+                            data-tip={busyTypes.includes("checkin") ? t("签到执行中") : t("立即签到")}
+                            disabled={busyTypes.includes("checkin")}
+                            onClick={() => runTask("checkin", [a.uid])}
+                          >
+                            <Check size={14} strokeWidth={2} />
+                          </button>
+                          <button
+                            className="icon-btn"
+                            data-tip={a.status === "disabled" ? t("启用账号") : t("禁用账号")}
+                            onClick={() => void toggleDisabled(a)}
+                          >
+                            {a.status === "disabled" ? <CircleCheck size={14} strokeWidth={2} /> : <Ban size={14} strokeWidth={2} />}
+                          </button>
+                        </>
+                      )}
                       <button className="icon-btn" data-tip={t("刷新详情")} onClick={() => void refreshDetail(a.uid)}>
                         <RefreshCw size={14} strokeWidth={2} />
                       </button>
-                      <button className="icon-btn" data-tip={t("领取积分明细")} onClick={() => openEarn(a.uid, a.nickname || a.uid)}>
-                        <Coins size={14} strokeWidth={2} />
-                      </button>
+                      {!a.clientOnly && (
+                        <button className="icon-btn" data-tip={t("领取积分明细")} onClick={() => openEarn(a.uid, a.nickname || a.uid)}>
+                          <Coins size={14} strokeWidth={2} />
+                        </button>
+                      )}
                       <button
                         className="icon-btn"
                         data-tip={t("设为客户端登录（写入官方登录位并重启客户端）")}
@@ -1224,6 +1243,7 @@ export default function Accounts() {
                 <KV k="昵称" v={detail.nickname || "—"} />
                 <KV k="企业 ID" v={detail.enterpriseId || "—"} />
                 <KV k="状态" v={STATUS_BADGE[detail.status] ? t(STATUS_BADGE[detail.status]!.text) : detail.status} />
+                {detail.clientOnly && <KV k="账号类型" v={t("仅官方客户端（不在账号池，不参与网关选号与定时任务）")} />}
                 <KV k="access token" v={detail.hasToken ? t("存在") : t("缺失")} />
                 <KV k="refresh token" v={detail.hasRefresh ? t("存在") : t("缺失")} />
                 <KV k="有效期" v={detail.tokenExpiry || t("凭证未提供")} />
@@ -1248,12 +1268,14 @@ export default function Accounts() {
                   </>
                 )}
                 {/* 余额是「现在有多少」，这里是「怎么来的」——两回事，故紧跟积分块给入口 */}
-                <button className="cd-entry" onClick={() => openEarn(detail.uid, detail.nickname || detail.uid)}>
-                  <Coins size={13} strokeWidth={2.2} />
-                  <span>{t("查看领取积分明细")}</span>
-                  <span className="cd-entry-hint">{t("今日 / 近 7 天 / 按任务 / 逐条")}</span>
-                  <ChevronRight size={13} strokeWidth={2.2} className="cd-entry-go" />
-                </button>
+                {!detail.clientOnly && (
+                  <button className="cd-entry" onClick={() => openEarn(detail.uid, detail.nickname || detail.uid)}>
+                    <Coins size={13} strokeWidth={2.2} />
+                    <span>{t("查看领取积分明细")}</span>
+                    <span className="cd-entry-hint">{t("今日 / 近 7 天 / 按任务 / 逐条")}</span>
+                    <ChevronRight size={13} strokeWidth={2.2} className="cd-entry-go" />
+                  </button>
+                )}
                 <KV k="最近活动" v={detail.lastActivity || "—"} />
                 <KV k="在途请求" v={String(detail.inflight)} />
               </div>

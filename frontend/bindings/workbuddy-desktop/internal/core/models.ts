@@ -49,6 +49,16 @@ export interface Account {
      */
     "creditsExpireRemain"?: number;
     "note"?: string;
+
+    /**
+     * true = 仅官方客户端登录授权（wbcreds），不在账号池、不参与网关选号与池任务
+     */
+    "clientOnly"?: boolean;
+
+    /**
+     * true = 同时保存了官方客户端域凭证（wbcreds），可直接切到该账号
+     */
+    "hasClientCred"?: boolean;
 }
 
 /**

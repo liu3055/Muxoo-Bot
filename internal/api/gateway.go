@@ -70,7 +70,8 @@ func (g *GatewayAPI) Restart(ctx context.Context) error {
 func (g *GatewayAPI) Status(ctx context.Context) (*GatewayStatus, error) {
 	cfg := g.service.GetConfig()
 	logs := g.service.Store().ListRequestLogs()
-	accounts := g.service.Accounts()
+	// 只统计账号池账号：仅官方客户端授权账号（wbcreds）不参与网关选号
+	accounts := g.service.PoolAccounts()
 
 	st := &GatewayStatus{
 		Running: g.service.IsRunning(),

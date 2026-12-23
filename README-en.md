@@ -24,6 +24,23 @@
 
 ## What's New
 
+### Unreleased
+
+**Fix: accounts authorized via the official-client QR channel were missing from the account list**
+
+- Credentials saved through Add account → Official client (wbcreds) were not merged into the account
+  page: an account authorized only through this channel (no pool credential) did not show up at all and
+  could not be switched to with "Set as client login"
+- The account list now includes such accounts with a `Client only` tag: view details, query credits,
+  switch the official client to them, and delete them (deleting also removes the wbcreds file; accounts
+  present in both the pool and wbcreds still appear once, never duplicated)
+- Client-only accounts are fully isolated from the account pool: excluded from gateway selection and
+  health stats, check-in/travel/keepalive/growth tasks, balance patrol, scheduled refresh, official
+  usage reports, daily reports and MCP quota summaries; when explicitly targeted by a pool task they
+  are reported as skipped with a clear reason
+- A successful official-client QR authorization now broadcasts an account-change event so the list
+  updates without restarting; on-screen notes were updated accordingly
+
 ### v1.0.22
 
 **Fixes: switching robustness + selected sessions sync back into the original session**

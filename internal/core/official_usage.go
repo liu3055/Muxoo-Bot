@@ -272,7 +272,7 @@ func (s *Service) OfficialUsage(days int, force bool) (*OfficialUsageReport, err
 	startOfDay := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, from.Location())
 
 	rep := &OfficialUsageReport{FetchedAt: Now(), Days: days, Source: "official", Accounts: []OfficialUsageAccount{}}
-	for _, a := range s.Accounts() {
+	for _, a := range s.PoolAccounts() {
 		item := OfficialUsageAccount{UID: a.UID, Nickname: a.Nickname, Realm: a.Realm}
 		if a.Status != "online" {
 			item.Error = "账号不在线，跳过"

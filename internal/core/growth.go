@@ -480,6 +480,9 @@ const (
 // 1) 批量接受未接受任务；2) 逐任务按规格构造事件链点亮（专家/团队 id 轮换）；
 // 3) 每个任务上报后轮询进度、达成再领奖；4) 已达标的顺手领取。
 func (s *Scheduler) growthForAccount(a Account) TaskRunDetail {
+	if a.ClientOnly {
+		return TaskRunDetail{UID: a.UID, Status: TaskSkipped, Message: "仅官方客户端授权账号（未接入账号池），不参与池任务"}
+	}
 	if a.Realm == "global" {
 		return TaskRunDetail{UID: a.UID, Status: TaskSkipped, Message: "国际版账号无成长任务体系，跳过"}
 	}

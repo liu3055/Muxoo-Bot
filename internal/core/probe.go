@@ -47,7 +47,7 @@ func (s *Scheduler) probeModelCosts() {
 	if len(models) == 0 {
 		return
 	}
-	for _, a := range s.svc.Accounts() {
+	for _, a := range s.svc.PoolAccounts() {
 		if a.Status != "online" {
 			continue
 		}

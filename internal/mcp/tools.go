@@ -128,7 +128,7 @@ func argString(args map[string]any, key string) string {
 
 // quotaText 账号池状态的人类可读汇总
 func quotaText(svc *core.Service) string {
-	accounts := svc.Accounts()
+	accounts := svc.PoolAccounts()
 	if len(accounts) == 0 {
 		return "账号池为空：未在凭证目录发现任何账号。"
 	}

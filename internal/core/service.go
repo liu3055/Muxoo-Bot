@@ -423,9 +423,51 @@ func (s *Service) AgentBackupRoot() string {
 	return filepath.Join(filepath.Dir(s.store.Path()), "agent-backups")
 }
 
-// Accounts 当前账号列表：凭证文件（真实来源）+ 本地运行态合并
+// Accounts 当前账号列表：账号池凭证（auth_dir）+ 仅官方客户端授权账号（wbcreds）合并，
+// 再并入本地运行态。同一 uid 同时存在于两处时只出现一次（以账号池凭证为准）。
+// 注意：网关选号、签到/保活等池功能应使用 PoolAccounts()，避免把仅客户端账号当作池账号。
 func (s *Service) Accounts() []Account {
+	pool := LoadCredentials(s.GetConfig().AuthDir)
+	wb := s.LoadWorkBuddyClientCreds()
+	wbUIDs := make(map[string]bool, len(wb))
+	for _, c := range wb {
+		if c.UID != "" {
+			wbUIDs[c.UID] = true
+		}
+	}
+	merged := make([]Credential, 0, len(pool)+len(wb))
+	seen := make(map[string]bool, len(pool))
+	for _, c := range pool {
+		seen[c.UID] = true
+		merged = append(merged, c)
+	}
+	for _, c := range wb {
+		if c.UID == "" || seen[c.UID] {
+			continue
+		}
+		seen[c.UID] = true
+		merged = append(merged, c)
+	}
+	out := BuildAccounts(merged, s.store, s.tracker)
+	for i := range out {
+		out[i].HasClientCred = wbUIDs[out[i].UID]
+	}
+	return out
+}
+
+// PoolAccounts 账号池账号：仅 auth_dir 下的凭证文件，不含仅官方客户端授权账号（wbcreds）。
+// 网关选号/健康统计、定时任务、余额巡检、用量与报表等池功能只应使用池账号。
+func (s *Service) PoolAccounts() []Account {
 	return BuildAccounts(LoadCredentials(s.GetConfig().AuthDir), s.store, s.tracker)
+}
+
+// AccountCred 读取账号对应的上游凭证：仅官方客户端账号读 wbcreds 目录，池账号读账号池目录。
+func (s *Service) AccountCred(a Account) (*UpstreamCred, error) {
+	if a.ClientOnly {
+		cred, _, err := s.LoadWorkBuddyClientCred(a.UID)
+		return cred, err
+	}
+	return LoadUpstreamCred(s.AuthDir(), a.Credential)
 }
 
 // ModelPrices 模型单价表（元 / 百万 token）：统计聚合把 token 换算成金额用。

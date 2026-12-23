@@ -231,7 +231,7 @@ func (s *Scheduler) forEachAccountPaced(accounts []Account, fetch func(a Account
 }
 
 func (s *Scheduler) patrolExpiry() {
-	s.forEachAccountPaced(s.svc.Accounts(), func(a Account, cred *UpstreamCred) {
+	s.forEachAccountPaced(s.svc.PoolAccounts(), func(a Account, cred *UpstreamCred) {
 		if d, err := s.up.FetchBalanceDetail(cred, expiringCreditWindow); err == nil {
 			s.applyBalance(a.UID, d)
 		}
@@ -282,7 +282,7 @@ func (s *Scheduler) refreshTick() {
 }
 
 func (s *Scheduler) refreshAll() {
-	s.forEachAccountPaced(s.svc.Accounts(), func(a Account, cred *UpstreamCred) {
+	s.forEachAccountPaced(s.svc.PoolAccounts(), func(a Account, cred *UpstreamCred) {
 		if d, err := s.up.FetchBalanceDetail(cred, expiringCreditWindow); err == nil {
 			s.applyBalance(a.UID, d)
 		}
@@ -418,11 +418,23 @@ func (s *Scheduler) runForAccounts(taskType, trigger string, uids []string, exec
 		only[u] = true
 	}
 
-	// 预收集目标账号：总数用于进度事件的 index/total 口径
+	// 预收集目标账号：总数用于进度事件的 index/total 口径。
+	// 只取账号池账号（PoolAccounts）：仅官方客户端授权账号（wbcreds）不参与池任务；
+	// 若被显式点名（uids 含该账号），仍纳入 targets 并如实记为 skipped。
 	targets := make([]Account, 0)
-	for _, a := range s.svc.Accounts() {
+	matched := make(map[string]bool, len(only))
+	for _, a := range s.svc.PoolAccounts() {
 		if len(only) == 0 || only[a.UID] {
 			targets = append(targets, a)
+			matched[a.UID] = true
+		}
+	}
+	if len(only) > 0 {
+		for _, a := range s.svc.Accounts() {
+			if a.ClientOnly && only[a.UID] && !matched[a.UID] {
+				targets = append(targets, a)
+				matched[a.UID] = true
+			}
 		}
 	}
 
@@ -440,7 +452,10 @@ func (s *Scheduler) runForAccounts(taskType, trigger string, uids []string, exec
 			budgetHit = true
 		}
 		detail := TaskRunDetail{UID: a.UID}
-		if budgetHit {
+		if a.ClientOnly {
+			detail.Status = TaskSkipped
+			detail.Message = "仅官方客户端授权账号（未接入账号池），不参与池任务"
+		} else if budgetHit {
 			detail.Status = TaskSkipped
 			detail.Message = "本轮时间预算已耗尽，跳过"
 		} else {
@@ -520,6 +535,9 @@ const maxLotteryDraws = 10
 //   - 真实失败   → failed（凭证无效 / 上游拒绝 / token 过期且无法刷新）
 //   - 需要上游但未接入（travel）→ skipped，原因写明（不做假成功）
 func (s *Scheduler) execute(taskType string, a Account) TaskRunDetail {
+	if a.ClientOnly {
+		return TaskRunDetail{UID: a.UID, Status: TaskSkipped, Message: "仅官方客户端授权账号（未接入账号池），不参与池任务"}
+	}
 	st := s.svc.Store().AccountState(a.UID)
 	now := time.Now()
 
@@ -922,7 +940,7 @@ func (s *Scheduler) RefreshBalanceNow(uid string) (Account, error) {
 	if !ok {
 		return Account{}, fmt.Errorf("账号 %s 不存在", uid)
 	}
-	cred, err := LoadUpstreamCred(s.svc.AuthDir(), a.Credential)
+	cred, err := s.svc.AccountCred(a)
 	if err != nil {
 		return Account{}, fmt.Errorf("凭证读取失败: %w", err)
 	}

@@ -152,7 +152,8 @@ func (g *Gateway) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	if running {
 		uptime = time.Since(startedAt).Round(time.Second).String()
 	}
-	accounts := g.svc.Accounts()
+	// 只统计账号池账号：仅官方客户端授权账号（wbcreds）不参与网关选号，不能算作可用账号
+	accounts := g.svc.PoolAccounts()
 	online := 0
 	for _, a := range accounts {
 		if a.Status == "online" {
@@ -721,7 +722,8 @@ func (g *Gateway) pickAccountExcluding(exclude map[string]bool) (Account, bool) 
 func (g *Gateway) pickAccountSticky(sessionID, model string, exclude map[string]bool) (Account, bool) {
 	cfg := g.svc.GetConfig()
 	candidates := make([]Account, 0, 8)
-	for _, a := range g.svc.Accounts() {
+	// 只从账号池选号：仅官方客户端授权账号（wbcreds）不参与网关转发
+	for _, a := range g.svc.PoolAccounts() {
 		if exclude != nil && exclude[a.UID] {
 			continue
 		}

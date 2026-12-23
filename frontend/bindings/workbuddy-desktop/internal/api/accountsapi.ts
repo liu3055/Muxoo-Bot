@@ -35,7 +35,8 @@ export function ClientSession(): $CancellablePromise<core$0.ClientSession | null
 }
 
 /**
- * Delete 删除账号：移除其凭证文件（auth_dir 是该账号的唯一真实来源）
+ * Delete 删除账号：移除其全部凭证文件（账号池凭证 auth_dir + 官方客户端域凭证 wbcreds + 官方登录快照）。
+ * 仅官方客户端授权账号（clientOnly）没有账号池凭证，只删 wbcreds 即可。
  */
 export function Delete(uid: string): $CancellablePromise<void> {
     return $Call.ByID(1427742879, uid);
@@ -81,7 +82,8 @@ export function ImportCredentials(fileName: string, content: string, password: s
 }
 
 /**
- * List 账号列表：唯一来源是 auth_dir 下的真实凭证文件，服务端过滤 + 分页。
+ * List 账号列表：账号池凭证（auth_dir）为主，并入仅官方客户端登录授权的账号（wbcreds，
+ * 列表里带 clientOnly 标记），服务端过滤 + 分页。
  */
 export function List(q: $models.AccountQuery): $CancellablePromise<$models.AccountListResult | null> {
     return $Call.ByID(2380172540, q);

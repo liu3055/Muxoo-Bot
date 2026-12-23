@@ -264,4 +264,15 @@ export const en: Record<string, string> = {
   "将退出官方客户端 → 写回备份 {name} → 清理登出标记 → 重启客户端。当前客户端窗口会被关闭，请先保存工作。": "Quits the official client → writes back backup {name} → clears the logout marker → restarts the client. The client window will be closed; save your work first.",
   "开始恢复": "Start restore",
   "恢复完成": "Restore complete",
+
+  // ===== 仅官方客户端授权账号（wbcreds，不在账号池） =====
+  "仅客户端": "Client only",
+  "账号类型": "Account type",
+  "仅官方客户端（不在账号池，不参与网关选号与定时任务）": "Official client only (not in the account pool; excluded from gateway selection and scheduled tasks)",
+  "仅官方客户端登录授权（不在账号池）：不参与网关选号与定时任务，可点右侧「设为客户端登录」切换": "Official client login authorization only (not in the account pool): excluded from gateway selection and scheduled tasks; click \"Set as client login\" on the right to switch to it",
+  "将删除官方客户端凭证 {cred}，该账号会立即从账号列表移除且不可撤销。": "The official client credential {cred} will be deleted; this account is removed from the list immediately and cannot be restored.",
+  "将删除账号的全部凭证文件（{cred}），该账号会立即从池中移除且不可撤销。": "All credential files of this account ({cred}) will be deleted; it is removed from the pool immediately and cannot be restored.",
+  "官方客户端凭证已更新": "Official client credential updated",
+  "官方客户端授权成功": "Official client authorized",
+  "已保存官方客户端登录凭证（仅客户端，不参与网关选号），可在账号列表直接切换": "Official client login credential saved (client only, excluded from gateway selection); switch to it directly from the account list",
 };

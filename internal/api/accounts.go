@@ -63,7 +63,8 @@ type AccountQuery struct {
 	Sort string `json:"sort,omitempty"`
 }
 
-// List 账号列表：唯一来源是 auth_dir 下的真实凭证文件，服务端过滤 + 分页。
+// List 账号列表：账号池凭证（auth_dir）为主，并入仅官方客户端登录授权的账号（wbcreds，
+// 列表里带 clientOnly 标记），服务端过滤 + 分页。
 func (a *AccountsAPI) List(ctx context.Context, q AccountQuery) (*AccountListResult, error) {
 	all := a.service.Accounts()
 	online := 0
@@ -226,18 +227,19 @@ func (a *AccountsAPI) RefreshCredit(ctx context.Context, uid string) (*core.Acco
 	return &acc, nil
 }
 
-// Delete 删除账号：移除其凭证文件（auth_dir 是该账号的唯一真实来源）
+// Delete 删除账号：移除其全部凭证文件（账号池凭证 auth_dir + 官方客户端域凭证 wbcreds + 官方登录快照）。
+// 仅官方客户端授权账号（clientOnly）没有账号池凭证，只删 wbcreds 即可。
 func (a *AccountsAPI) Delete(ctx context.Context, uid string) error {
 	if err := ensureWritable(a.service); err != nil {
 		return err
 	}
-	file, err := core.DeleteCredential(a.service.GetConfig().AuthDir, uid)
+	removed, err := a.service.DeleteAccountCredentials(uid)
 	if err != nil {
 		return err
 	}
 	a.service.Store().PurgeAccountState(uid)
-	audit(a.service, "account.delete", uid, "凭证文件: "+file)
-	core.EmitEvent(core.EventAccountStatus, map[string]any{"uid": uid, "status": "deleted", "credential": file})
+	audit(a.service, "account.delete", uid, "凭证文件: "+strings.Join(removed, ", "))
+	core.EmitEvent(core.EventAccountStatus, map[string]any{"uid": uid, "status": "deleted", "credential": strings.Join(removed, ", ")})
 	return nil
 }
 
@@ -267,8 +269,9 @@ func (a *AccountsAPI) StartOAuth(ctx context.Context, region string) (*OAuthHint
 	note := "用手机扫弹窗内二维码（或在浏览器打开链接）完成官方登录后，凭证会自动落盘并加入账号池。"
 	if realm == "workbuddy" {
 		note = "用手机扫弹窗内二维码完成官方授权后，会保存该账号的【官方客户端登录凭证】" +
-			"（workbuddy.cn 域，用于一键切换 WorkBuddy 5.13+ 客户端登录账号，不会覆盖账号池凭证）。" +
-			"请用要切换的那个账号扫码（与账号池里的账号一致）。"
+			"（workbuddy.cn 域，用于一键切换 WorkBuddy 5.13+ 客户端登录账号）；" +
+			"该账号会显示在账号列表并标注「仅客户端」，不参与网关选号与定时任务。" +
+			"如果该账号已在账号池中，只补充/更新客户端凭证，不会覆盖账号池凭证。"
 	}
 	return &OAuthHint{
 		URL:     authURL,
@@ -324,10 +327,14 @@ func (a *AccountsAPI) PollOAuth(ctx context.Context, region string, globalRegion
 		a.mu.Lock()
 		delete(a.logins, region)
 		a.mu.Unlock()
+		// 广播账号变更：账号列表据此刷新，把新授权的「仅客户端」账号（或已有账号的客户端凭证标记）显示出来
+		core.EmitEvent(core.EventAccountStatus, map[string]any{
+			"uid": poll.Cred.UID, "status": "online", "clientOnly": true,
+		})
 		return &OAuthPollResult{
 			Status: "success", UID: poll.Cred.UID, Nickname: poll.Nickname,
 			Realm: "workbuddy", Updated: existed,
-			Note: "已保存官方客户端登录凭证，之后在账号页切到该账号即可直接登录官方客户端",
+			Note: "已保存官方客户端登录凭证，账号列表已显示该账号（标注「仅客户端」，不参与网关选号与定时任务）；点「设为客户端登录」即可切换到它",
 		}, nil
 	}
 

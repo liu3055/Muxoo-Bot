@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 )
 
 // 官方客户端域（workbuddy.cn）凭证。
@@ -83,4 +85,90 @@ func (s *Service) LoadWorkBuddyClientCred(uid string) (*UpstreamCred, string, er
 func (s *Service) HasWorkBuddyClientCred(uid string) bool {
 	_, _, err := s.LoadWorkBuddyClientCred(uid)
 	return err == nil
+}
+
+// LoadWorkBuddyClientCreds 扫描 wbcreds 目录，返回全部官方客户端域凭证快照。
+// 返回的 Credential 带 ClientOnly=true、File="wbcreds/<uid>.json"、Realm 固定为 workbuddy；
+// 解析失败的文件也返回（按文件名兜底 UID，状态会推导为 invalid），便于在账号列表里看到并删除。
+func (s *Service) LoadWorkBuddyClientCreds() []Credential {
+	dir := s.workBuddyCredsDir()
+	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
+	if err != nil || len(files) == 0 {
+		return nil
+	}
+	sort.Strings(files)
+	out := make([]Credential, 0, len(files))
+	for _, f := range files {
+		base := filepath.Base(f)
+		uid := strings.TrimSuffix(base, ".json")
+		if !isSafeSnapshotUID(uid) {
+			continue
+		}
+		raw, rerr := os.ReadFile(f)
+		if rerr != nil {
+			out = append(out, Credential{File: "wbcreds/" + base, UID: uid, ClientOnly: true})
+			continue
+		}
+		c, perr := ParseCredential(f, raw)
+		if perr != nil {
+			out = append(out, Credential{File: "wbcreds/" + base, UID: uid, ClientOnly: true})
+			continue
+		}
+		c.File = "wbcreds/" + base
+		c.ClientOnly = true
+		// 官方客户端域凭证固定属于 workbuddy 域；文件缺少 realm 时 ParseCredential 会按
+		// domain（www.workbuddy.cn）推断成 cn，这里强制纠正回 workbuddy。
+		c.Realm = "workbuddy"
+		if c.Domain == "" {
+			c.Domain = "www.workbuddy.cn"
+		}
+		if c.UID == "" {
+			c.UID = uid
+		}
+		out = append(out, *c)
+	}
+	return out
+}
+
+// DeleteWorkBuddyClientCred 删除账号的官方客户端域凭证文件，返回是否确实删除了文件。
+func (s *Service) DeleteWorkBuddyClientCred(uid string) (bool, error) {
+	if !isSafeSnapshotUID(uid) {
+		return false, fmt.Errorf("无效的账号标识")
+	}
+	p := s.workBuddyCredPath(uid)
+	if err := os.Remove(p); err != nil {
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+// DeleteAccountCredentials 删除账号的全部凭证：账号池凭证（auth_dir）、官方客户端域凭证
+// （wbcreds/）以及官方登录快照（clientswitch/sessions/）。返回被删除的相对路径列表；
+// 两处凭证都没有时返回错误（与旧 DeleteCredential 的「账号没有对应凭证文件」语义一致）。
+func (s *Service) DeleteAccountCredentials(uid string) ([]string, error) {
+	var removed []string
+	poolFile, poolErr := DeleteCredential(s.GetConfig().AuthDir, uid)
+	if poolErr == nil {
+		removed = append(removed, poolFile)
+	} else if !strings.Contains(poolErr.Error(), "没有对应凭证文件") {
+		return removed, poolErr
+	}
+	ok, werr := s.DeleteWorkBuddyClientCred(uid)
+	if werr != nil {
+		return removed, werr
+	}
+	if ok {
+		removed = append(removed, "wbcreds/"+uid+".json")
+	}
+	if len(removed) == 0 {
+		return nil, fmt.Errorf("账号 %s 没有对应凭证文件", uid)
+	}
+	// 账号已删除，顺带清掉该账号的官方登录快照（失败不影响删除结果）
+	if isSafeSnapshotUID(uid) {
+		_ = os.Remove(s.officialSessionSnapshotPath(uid))
+	}
+	return removed, nil
 }
