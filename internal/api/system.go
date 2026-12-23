@@ -25,7 +25,7 @@ var processStart = time.Now()
 // appVersion 应用版本。发布构建时通过 ldflags 注入：
 //
 //	go build -ldflags "-X workbuddy-desktop/internal/api.appVersion=1.1.0"
-var appVersion = "1.0.22"
+var appVersion = "1.0.23"
 
 // updateRepo GitHub 更新通道（owner/repo）。Muxoo-Bot 是独立发行线（非 fork），
 // 更新只认自己的仓库 —— 不指向官方仓库，避免官方发新版时把定制版覆盖掉。

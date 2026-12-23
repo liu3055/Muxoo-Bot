@@ -25,7 +25,7 @@
 
 - 唯一来源 = git tag。CI 传 `APP_VERSION=<tag 去掉 v>` → 平台 Taskfile 拼进
   `-X workbuddy-desktop/internal/api.appVersion=<ver>`（`build/darwin/Taskfile.yml`、`build/windows/Taskfile.yml`）。
-- 代码默认 `1.0.22`；`updateRepo` 默认 `liu3055/Muxoo-Bot`，均可被 ldflags 覆盖（如指向测试仓库）。
+- 代码默认 `1.0.23`；`updateRepo` 默认 `liu3055/Muxoo-Bot`，均可被 ldflags 覆盖（如指向测试仓库）。
   发布流水线额外注入 `UPDATE_REPO=${{ github.repository }}`，保证「从哪个仓库构建就检查哪个仓库」。
 - 版本比较用自研 `compareVersion`（a.b.c 数值逐段比较，缺段补 0）。
 

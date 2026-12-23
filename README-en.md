@@ -10,7 +10,7 @@
 
 **Tech Stack**: Wails v3 (beta.23) + Go 1.25 · React 18 + TypeScript + Vite · Zustand
 
-**Current Version**: v1.0.22
+**Current Version**: v1.0.23
 
 **Project**: <https://github.com/liu3055/Muxoo-Bot>
 
@@ -24,7 +24,7 @@
 
 ## What's New
 
-### Unreleased
+### v1.0.23
 
 **Fix: accounts authorized via the official-client QR channel were missing from the account list**
 

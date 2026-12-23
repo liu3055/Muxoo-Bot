@@ -10,7 +10,7 @@
 
 **技术栈**：Wails v3 (beta.23) + Go 1.25 · React 18 + TypeScript + Vite · Zustand
 
-**当前版本**：v1.0.22
+**当前版本**：v1.0.23
 
 **项目地址**：<https://github.com/liu3055/Muxoo-Bot>
 
@@ -22,7 +22,7 @@
 
 ## 更新内容
 
-### 未发布（Unreleased）
+### v1.0.23
 
 **修复：官方客户端扫码授权的账号不出现在账号列表**
 
