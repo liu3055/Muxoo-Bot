@@ -220,7 +220,7 @@ func (s *Scheduler) forEachAccountPaced(accounts []Account, fetch func(a Account
 		wg.Add(1)
 		go func(a Account) {
 			defer func() { <-sem; wg.Done() }()
-			cred, err := LoadUpstreamCred(s.svc.AuthDir(), a.Credential)
+			cred, err := s.svc.AccountCred(a)
 			if err != nil {
 				return
 			}
@@ -231,7 +231,7 @@ func (s *Scheduler) forEachAccountPaced(accounts []Account, fetch func(a Account
 }
 
 func (s *Scheduler) patrolExpiry() {
-	s.forEachAccountPaced(s.svc.PoolAccounts(), func(a Account, cred *UpstreamCred) {
+	s.forEachAccountPaced(s.svc.Accounts(), func(a Account, cred *UpstreamCred) {
 		if d, err := s.up.FetchBalanceDetail(cred, expiringCreditWindow); err == nil {
 			s.applyBalance(a.UID, d)
 		}
@@ -282,7 +282,7 @@ func (s *Scheduler) refreshTick() {
 }
 
 func (s *Scheduler) refreshAll() {
-	s.forEachAccountPaced(s.svc.PoolAccounts(), func(a Account, cred *UpstreamCred) {
+	s.forEachAccountPaced(s.svc.Accounts(), func(a Account, cred *UpstreamCred) {
 		if d, err := s.up.FetchBalanceDetail(cred, expiringCreditWindow); err == nil {
 			s.applyBalance(a.UID, d)
 		}
@@ -419,22 +419,12 @@ func (s *Scheduler) runForAccounts(taskType, trigger string, uids []string, exec
 	}
 
 	// 预收集目标账号：总数用于进度事件的 index/total 口径。
-	// 只取账号池账号（PoolAccounts）：仅官方客户端授权账号（wbcreds）不参与池任务；
-	// 若被显式点名（uids 含该账号），仍纳入 targets 并如实记为 skipped。
+	// 包含仅官方客户端授权账号（wbcreds）：它们同样支持签到/旅行/保活/成长任务，
+	// 只是不参与网关选号（凭证读取由 svc.AccountCred 按账号来源分流）。
 	targets := make([]Account, 0)
-	matched := make(map[string]bool, len(only))
-	for _, a := range s.svc.PoolAccounts() {
+	for _, a := range s.svc.Accounts() {
 		if len(only) == 0 || only[a.UID] {
 			targets = append(targets, a)
-			matched[a.UID] = true
-		}
-	}
-	if len(only) > 0 {
-		for _, a := range s.svc.Accounts() {
-			if a.ClientOnly && only[a.UID] && !matched[a.UID] {
-				targets = append(targets, a)
-				matched[a.UID] = true
-			}
 		}
 	}
 
@@ -452,10 +442,7 @@ func (s *Scheduler) runForAccounts(taskType, trigger string, uids []string, exec
 			budgetHit = true
 		}
 		detail := TaskRunDetail{UID: a.UID}
-		if a.ClientOnly {
-			detail.Status = TaskSkipped
-			detail.Message = "仅官方客户端授权账号（未接入账号池），不参与池任务"
-		} else if budgetHit {
+		if budgetHit {
 			detail.Status = TaskSkipped
 			detail.Message = "本轮时间预算已耗尽，跳过"
 		} else {
@@ -535,9 +522,6 @@ const maxLotteryDraws = 10
 //   - 真实失败   → failed（凭证无效 / 上游拒绝 / token 过期且无法刷新）
 //   - 需要上游但未接入（travel）→ skipped，原因写明（不做假成功）
 func (s *Scheduler) execute(taskType string, a Account) TaskRunDetail {
-	if a.ClientOnly {
-		return TaskRunDetail{UID: a.UID, Status: TaskSkipped, Message: "仅官方客户端授权账号（未接入账号池），不参与池任务"}
-	}
 	st := s.svc.Store().AccountState(a.UID)
 	now := time.Now()
 
@@ -593,7 +577,7 @@ func (s *Scheduler) execute(taskType string, a Account) TaskRunDetail {
 		case TaskTravel:
 			return s.doTravel(a)
 		case TaskActivity, TaskSchool, TaskCat:
-			cred, err := LoadUpstreamCred(s.svc.AuthDir(), a.Credential)
+			cred, err := s.svc.AccountCred(a)
 			if err != nil {
 				return TaskRunDetail{UID: a.UID, Status: TaskFailed, Message: "凭证读取失败: " + err.Error()}
 			}
@@ -630,7 +614,7 @@ func (s *Scheduler) doTravel(a Account) TaskRunDetail {
 	if a.Realm == "global" {
 		return TaskRunDetail{UID: a.UID, Status: TaskSkipped, Message: "国际版账号无猫猫旅行体系，跳过"}
 	}
-	cred, err := LoadUpstreamCred(s.svc.AuthDir(), a.Credential)
+	cred, err := s.svc.AccountCred(a)
 	if err != nil {
 		return TaskRunDetail{UID: a.UID, Status: TaskFailed, Message: "凭证读取失败: " + err.Error()}
 	}
@@ -720,7 +704,7 @@ func (s *Scheduler) adoptBuddy(a Account, cred *UpstreamCred) TaskRunDetail {
 // 与 doKeepalive 的刷新写回同构，但语义略异：缺 refreshToken 时此处直接判失败
 // （任务无法继续），keepalive 则记 skipped。
 func (s *Scheduler) tryRefresh(a Account) (det TaskRunDetail, ok bool) {
-	cred, err := LoadUpstreamCred(s.svc.AuthDir(), a.Credential)
+	cred, err := s.svc.AccountCred(a)
 	if err != nil {
 		return TaskRunDetail{UID: a.UID, Status: TaskFailed, Message: "凭证读取失败: " + err.Error()}, false
 	}
@@ -741,7 +725,7 @@ func (s *Scheduler) tryRefresh(a Account) (det TaskRunDetail, ok bool) {
 		}
 		return TaskRunDetail{UID: a.UID, Status: TaskFailed, Message: "token 自动刷新失败: " + err.Error()}, false
 	}
-	if err := SaveUpstreamCred(s.svc.AuthDir(), a.Credential, nc); err != nil {
+	if err := s.svc.SaveAccountCred(a, nc); err != nil {
 		return TaskRunDetail{UID: a.UID, Status: TaskFailed, Message: "新 token 写回凭证失败: " + err.Error()}, false
 	}
 	s.svc.Store().MutateAccountState(a.UID, func(st *AccountState) {
@@ -754,7 +738,7 @@ func (s *Scheduler) tryRefresh(a Account) (det TaskRunDetail, ok bool) {
 
 // doKeepalive 真实 token 保活：临期（或已过期）时调上游刷新端点并原子写回凭证。
 func (s *Scheduler) doKeepalive(a Account) TaskRunDetail {
-	cred, err := LoadUpstreamCred(s.svc.AuthDir(), a.Credential)
+	cred, err := s.svc.AccountCred(a)
 	if err != nil {
 		return TaskRunDetail{UID: a.UID, Status: TaskFailed, Message: "凭证读取失败: " + err.Error()}
 	}
@@ -774,7 +758,7 @@ func (s *Scheduler) doKeepalive(a Account) TaskRunDetail {
 					return TaskRunDetail{UID: a.UID, Status: TaskFailed,
 						Message: "上游 401 后自动续期失败：" + rd.Message}
 				}
-				nc, lerr := LoadUpstreamCred(s.svc.AuthDir(), a.Credential)
+				nc, lerr := s.svc.AccountCred(a)
 				if lerr != nil {
 					return TaskRunDetail{UID: a.UID, Status: TaskFailed, Message: "续期后凭证读取失败: " + lerr.Error()}
 				}
@@ -806,7 +790,7 @@ func (s *Scheduler) doKeepalive(a Account) TaskRunDetail {
 		}
 		return TaskRunDetail{UID: a.UID, Status: TaskFailed, Message: "token 刷新失败: " + err.Error()}
 	}
-	if err := SaveUpstreamCred(s.svc.AuthDir(), a.Credential, nc); err != nil {
+	if err := s.svc.SaveAccountCred(a, nc); err != nil {
 		return TaskRunDetail{UID: a.UID, Status: TaskFailed, Message: "新 token 写回凭证失败: " + err.Error()}
 	}
 	s.svc.Store().MutateAccountState(a.UID, func(st *AccountState) {
@@ -968,7 +952,7 @@ func (s *Scheduler) refreshModels(a Account, cred *UpstreamCred) string {
 // 成功后顺带兑换已达标的连登奖励档位并抽完可用抽奖次数。
 // global 账号无签到/任务中心（参考 PLAN D4）：改领一次性 trial 加油包（幂等 14051）。
 func (s *Scheduler) doCheckin(a Account) TaskRunDetail {
-	cred, err := LoadUpstreamCred(s.svc.AuthDir(), a.Credential)
+	cred, err := s.svc.AccountCred(a)
 	if err != nil {
 		return TaskRunDetail{UID: a.UID, Status: TaskFailed, Message: "凭证读取失败: " + err.Error()}
 	}

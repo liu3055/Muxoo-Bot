@@ -470,6 +470,15 @@ func (s *Service) AccountCred(a Account) (*UpstreamCred, error) {
 	return LoadUpstreamCred(s.AuthDir(), a.Credential)
 }
 
+// SaveAccountCred 把刷新后的凭证写回账号各自的来源：仅官方客户端账号写 wbcreds/<uid>.json，
+// 池账号写回 auth_dir 原文件。
+func (s *Service) SaveAccountCred(a Account, cred *UpstreamCred) error {
+	if a.ClientOnly {
+		return s.SaveWorkBuddyClientCred(cred, a.Nickname)
+	}
+	return SaveUpstreamCred(s.AuthDir(), a.Credential, cred)
+}
+
 // ModelPrices 模型单价表（元 / 百万 token）：统计聚合把 token 换算成金额用。
 // 零值 Service（测试构造）没有配置，返回 nil（等价于全部未定价）。
 func (s *Service) ModelPrices() map[string]ModelPrice {

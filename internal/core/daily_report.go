@@ -60,7 +60,7 @@ func (s *Scheduler) buildDailyReport() (string, string) {
 	online, relogin := 0, 0
 	totalCredits, expiring := 0.0, 0.0
 	earliestDay, earliestUID := "", ""
-	accounts := s.svc.PoolAccounts()
+	accounts := s.svc.Accounts()
 	for _, a := range accounts {
 		switch a.Status {
 		case "online":

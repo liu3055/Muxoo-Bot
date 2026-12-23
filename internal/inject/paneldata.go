@@ -62,7 +62,7 @@ type panelBadge struct {
 
 func (m *Manager) badgeSummary() panelBadge {
 	out := panelBadge{}
-	for _, a := range m.svc.PoolAccounts() {
+	for _, a := range m.svc.Accounts() {
 		out.Total++
 		if a.Status == "online" {
 			out.Online++

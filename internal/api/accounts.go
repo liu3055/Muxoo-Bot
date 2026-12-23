@@ -270,7 +270,7 @@ func (a *AccountsAPI) StartOAuth(ctx context.Context, region string) (*OAuthHint
 	if realm == "workbuddy" {
 		note = "用手机扫弹窗内二维码完成官方授权后，会保存该账号的【官方客户端登录凭证】" +
 			"（workbuddy.cn 域，用于一键切换 WorkBuddy 5.13+ 客户端登录账号）；" +
-			"该账号会显示在账号列表并标注「仅客户端」，不参与网关选号与定时任务。" +
+			"该账号会显示在账号列表并标注「仅客户端」：不参与网关选号/转发，签到、保活、查余额等账号操作与普通账号一致。" +
 			"如果该账号已在账号池中，只补充/更新客户端凭证，不会覆盖账号池凭证。"
 	}
 	return &OAuthHint{
@@ -334,7 +334,7 @@ func (a *AccountsAPI) PollOAuth(ctx context.Context, region string, globalRegion
 		return &OAuthPollResult{
 			Status: "success", UID: poll.Cred.UID, Nickname: poll.Nickname,
 			Realm: "workbuddy", Updated: existed,
-			Note: "已保存官方客户端登录凭证，账号列表已显示该账号（标注「仅客户端」，不参与网关选号与定时任务）；点「设为客户端登录」即可切换到它",
+			Note: "已保存官方客户端登录凭证，账号列表已显示该账号（标注「仅客户端」，不参与网关选号/转发；签到、保活、查余额等操作正常）；点「设为客户端登录」即可切换到它",
 		}, nil
 	}
 

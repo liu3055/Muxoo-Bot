@@ -1117,7 +1117,7 @@ export default function Accounts() {
                             <span
                               className="chip"
                               style={{ marginLeft: 6 }}
-                              data-tip={t("仅官方客户端登录授权（不在账号池）：不参与网关选号与定时任务，可点右侧「设为客户端登录」切换")}
+                              data-tip={t("仅官方客户端登录授权（不在网关账号池）：不参与网关选号/转发；签到、保活、查余额等账号操作与普通账号一致，可点右侧「设为客户端登录」切换")}
                             >
                               {t("仅客户端")}
                             </span>
@@ -1139,33 +1139,27 @@ export default function Accounts() {
                   <td className="mono">{a.lastActivity || "—"}</td>
                   <td>
                     <div className="flex" style={{ gap: 4 }}>
-                      {!a.clientOnly && (
-                        <>
-                          <button
-                            className="icon-btn"
-                            data-tip={busyTypes.includes("checkin") ? t("签到执行中") : t("立即签到")}
-                            disabled={busyTypes.includes("checkin")}
-                            onClick={() => runTask("checkin", [a.uid])}
-                          >
-                            <Check size={14} strokeWidth={2} />
-                          </button>
-                          <button
-                            className="icon-btn"
-                            data-tip={a.status === "disabled" ? t("启用账号") : t("禁用账号")}
-                            onClick={() => void toggleDisabled(a)}
-                          >
-                            {a.status === "disabled" ? <CircleCheck size={14} strokeWidth={2} /> : <Ban size={14} strokeWidth={2} />}
-                          </button>
-                        </>
-                      )}
+                      <button
+                        className="icon-btn"
+                        data-tip={busyTypes.includes("checkin") ? t("签到执行中") : t("立即签到")}
+                        disabled={busyTypes.includes("checkin")}
+                        onClick={() => runTask("checkin", [a.uid])}
+                      >
+                        <Check size={14} strokeWidth={2} />
+                      </button>
+                      <button
+                        className="icon-btn"
+                        data-tip={a.status === "disabled" ? t("启用账号") : t("禁用账号")}
+                        onClick={() => void toggleDisabled(a)}
+                      >
+                        {a.status === "disabled" ? <CircleCheck size={14} strokeWidth={2} /> : <Ban size={14} strokeWidth={2} />}
+                      </button>
                       <button className="icon-btn" data-tip={t("刷新详情")} onClick={() => void refreshDetail(a.uid)}>
                         <RefreshCw size={14} strokeWidth={2} />
                       </button>
-                      {!a.clientOnly && (
-                        <button className="icon-btn" data-tip={t("领取积分明细")} onClick={() => openEarn(a.uid, a.nickname || a.uid)}>
-                          <Coins size={14} strokeWidth={2} />
-                        </button>
-                      )}
+                      <button className="icon-btn" data-tip={t("领取积分明细")} onClick={() => openEarn(a.uid, a.nickname || a.uid)}>
+                        <Coins size={14} strokeWidth={2} />
+                      </button>
                       <button
                         className="icon-btn"
                         data-tip={t("设为客户端登录（写入官方登录位并重启客户端）")}
@@ -1243,7 +1237,7 @@ export default function Accounts() {
                 <KV k="昵称" v={detail.nickname || "—"} />
                 <KV k="企业 ID" v={detail.enterpriseId || "—"} />
                 <KV k="状态" v={STATUS_BADGE[detail.status] ? t(STATUS_BADGE[detail.status]!.text) : detail.status} />
-                {detail.clientOnly && <KV k="账号类型" v={t("仅官方客户端（不在账号池，不参与网关选号与定时任务）")} />}
+                {detail.clientOnly && <KV k="账号类型" v={t("仅官方客户端（不在网关账号池，不参与选号/转发；签到等账号操作正常）")} />}
                 <KV k="access token" v={detail.hasToken ? t("存在") : t("缺失")} />
                 <KV k="refresh token" v={detail.hasRefresh ? t("存在") : t("缺失")} />
                 <KV k="有效期" v={detail.tokenExpiry || t("凭证未提供")} />
@@ -1268,14 +1262,12 @@ export default function Accounts() {
                   </>
                 )}
                 {/* 余额是「现在有多少」，这里是「怎么来的」——两回事，故紧跟积分块给入口 */}
-                {!detail.clientOnly && (
-                  <button className="cd-entry" onClick={() => openEarn(detail.uid, detail.nickname || detail.uid)}>
-                    <Coins size={13} strokeWidth={2.2} />
-                    <span>{t("查看领取积分明细")}</span>
-                    <span className="cd-entry-hint">{t("今日 / 近 7 天 / 按任务 / 逐条")}</span>
-                    <ChevronRight size={13} strokeWidth={2.2} className="cd-entry-go" />
-                  </button>
-                )}
+                <button className="cd-entry" onClick={() => openEarn(detail.uid, detail.nickname || detail.uid)}>
+                  <Coins size={13} strokeWidth={2.2} />
+                  <span>{t("查看领取积分明细")}</span>
+                  <span className="cd-entry-hint">{t("今日 / 近 7 天 / 按任务 / 逐条")}</span>
+                  <ChevronRight size={13} strokeWidth={2.2} className="cd-entry-go" />
+                </button>
                 <KV k="最近活动" v={detail.lastActivity || "—"} />
                 <KV k="在途请求" v={String(detail.inflight)} />
               </div>

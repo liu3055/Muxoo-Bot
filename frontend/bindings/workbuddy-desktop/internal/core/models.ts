@@ -51,7 +51,7 @@ export interface Account {
     "note"?: string;
 
     /**
-     * true = 仅官方客户端登录授权（wbcreds），不在账号池、不参与网关选号与池任务
+     * true = 仅官方客户端登录授权（wbcreds），不在网关账号池、不参与网关选号/转发
      */
     "clientOnly"?: boolean;
 

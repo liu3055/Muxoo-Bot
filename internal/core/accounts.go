@@ -209,7 +209,7 @@ type Account struct {
 	CreditsExpireDay    string  `json:"creditsExpireDay,omitempty"`    // 最早积分到期日（YYYY-MM-DD，来自真实余额巡检）
 	CreditsExpireRemain float64 `json:"creditsExpireRemain,omitempty"` // 该到期日的剩余积分
 	Note                string  `json:"note,omitempty"`
-	ClientOnly          bool    `json:"clientOnly,omitempty"`    // true = 仅官方客户端登录授权（wbcreds），不在账号池、不参与网关选号与池任务
+	ClientOnly          bool    `json:"clientOnly,omitempty"`    // true = 仅官方客户端登录授权（wbcreds），不在网关账号池、不参与网关选号/转发
 	HasClientCred       bool    `json:"hasClientCred,omitempty"` // true = 同时保存了官方客户端域凭证（wbcreds），可直接切到该账号
 }
 
@@ -321,7 +321,7 @@ func BuildAccounts(creds []Credential, store *Store, tracker *inflightTracker) [
 			a.Note = st.Note
 		}
 		if c.ClientOnly && a.Note == "" {
-			a.Note = "仅保存了官方客户端登录凭证（workbuddy.cn 域），不参与网关选号与定时任务；可直接设为官方客户端登录账号"
+			a.Note = "仅保存了官方客户端登录凭证（workbuddy.cn 域）——不参与网关选号/转发；签到、旅行、保活、查余额等账号操作正常参与，可直接设为官方客户端登录账号"
 		}
 		out = append(out, a)
 	}

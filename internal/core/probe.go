@@ -47,11 +47,11 @@ func (s *Scheduler) probeModelCosts() {
 	if len(models) == 0 {
 		return
 	}
-	for _, a := range s.svc.PoolAccounts() {
+	for _, a := range s.svc.Accounts() {
 		if a.Status != "online" {
 			continue
 		}
-		cred, err := LoadUpstreamCred(s.svc.AuthDir(), a.Credential)
+		cred, err := s.svc.AccountCred(a)
 		if err != nil {
 			continue
 		}

@@ -35,6 +35,7 @@ import (
 type upstreamClient struct {
 	baseCN        string
 	baseGlobal    string
+	baseWorkBuddy string // 官方客户端登录域（workbuddy.cn）基地址；单测可指向 httptest
 	billingCN     string
 	billingGlobal string
 	http          *http.Client
@@ -55,6 +56,7 @@ func newUpstreamClient() *upstreamClient {
 	return &upstreamClient{
 		baseCN:        "https://copilot.tencent.com",
 		baseGlobal:    "https://www.workbuddy.ai",
+		baseWorkBuddy: originRefererWorkBuddy,
 		billingCN:     "https://www.codebuddy.cn",
 		billingGlobal: "https://www.workbuddy.ai",
 		http: &http.Client{
@@ -121,6 +123,9 @@ func (c *upstreamClient) chatBase(realm string) string {
 		return c.baseGlobal
 	case "workbuddy":
 		// WorkBuddy 5.13.1+ 官方客户端登录域（workbuddy.cn），与账号池 CN 的 codebuddy.cn 域不同
+		if c.baseWorkBuddy != "" {
+			return c.baseWorkBuddy
+		}
 		return originRefererWorkBuddy
 	}
 	return c.baseCN

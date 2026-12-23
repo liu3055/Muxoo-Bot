@@ -272,14 +272,14 @@ func (s *Service) OfficialUsage(days int, force bool) (*OfficialUsageReport, err
 	startOfDay := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, from.Location())
 
 	rep := &OfficialUsageReport{FetchedAt: Now(), Days: days, Source: "official", Accounts: []OfficialUsageAccount{}}
-	for _, a := range s.PoolAccounts() {
+	for _, a := range s.Accounts() {
 		item := OfficialUsageAccount{UID: a.UID, Nickname: a.Nickname, Realm: a.Realm}
 		if a.Status != "online" {
 			item.Error = "账号不在线，跳过"
 			rep.Accounts = append(rep.Accounts, item)
 			continue
 		}
-		cred, err := LoadUpstreamCred(s.AuthDir(), a.Credential)
+		cred, err := s.AccountCred(a)
 		if err != nil {
 			item.Error = "凭证读取失败: " + err.Error()
 			rep.Accounts = append(rep.Accounts, item)

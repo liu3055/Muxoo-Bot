@@ -193,7 +193,7 @@ func RunHookContext(svc *Service, stdin io.Reader) {
 
 // contextBriefing 生成资源简报文本（无数据时如实说明，不编造）
 func contextBriefing(svc *Service) string {
-	accounts := svc.PoolAccounts()
+	accounts := svc.Accounts()
 	if len(accounts) == 0 {
 		return ""
 	}

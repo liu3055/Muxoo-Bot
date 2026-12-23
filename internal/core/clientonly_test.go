@@ -89,25 +89,93 @@ func TestAccountsIncludeClientOnlyAndExcludeFromPool(t *testing.T) {
 	}
 }
 
-// 仅客户端账号不应被网关选中，也不参与池任务（被点名时如实记 skipped）。
-func TestClientOnlyAccountIsolatedFromPool(t *testing.T) {
+// 仅客户端账号：不参与网关选号，但账号任务（签到等）按普通账号参与，凭证走 wbcreds。
+func TestClientOnlyAccountUsesWorkBuddyCredForTasks(t *testing.T) {
 	svc := newTestService(t)
-	seedWorkBuddyCred(t, svc, "wb-only-1", "仅客户端账号", 24*time.Hour)
+	seedWorkBuddyCred(t, svc, "wb-only-1", "仅客户端账号", 30*24*time.Hour) // 有效期充足：不触发临期续期，直接签到
 
+	// 网关选号仍只从账号池取号：仅客户端账号不会被选中
 	if a, ok := svc.gateway.pickAccount(); ok {
 		t.Fatalf("网关不应选中仅客户端账号: %+v", a)
 	}
 
+	var checkinAuth string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == upstreamCheckinPath {
+			checkinAuth = r.Header.Get("Authorization")
+			_, _ = w.Write([]byte(`{"code":0,"msg":"OK","data":{"credit":100}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{}}`))
+	}))
+	defer up.Close()
+
 	sch := NewScheduler(svc)
-	if run := sch.RunFor(TaskCheckin, "manual", nil); run.Total != 0 {
-		t.Fatalf("全池任务不应包含仅客户端账号: %+v", run)
+	// 所有域都指向假上游：签到后的连登/抽奖/盲盒等附带动作也走本地假服务
+	sch.up.baseCN, sch.up.baseGlobal, sch.up.baseWorkBuddy = up.URL, up.URL, up.URL
+	sch.up.billingCN, sch.up.billingGlobal = up.URL, up.URL
+
+	// 全池任务包含仅客户端账号
+	run := sch.RunFor(TaskCheckin, "manual", nil)
+	if run.Total != 1 || run.Success != 1 || run.Failed != 0 || run.Skipped != 0 {
+		t.Fatalf("仅客户端账号应正常参与签到任务: %+v", run)
 	}
-	run := sch.RunFor(TaskCheckin, "manual", []string{"wb-only-1"})
-	if run.Total != 1 || run.Skipped != 1 || run.Failed != 0 || run.Success != 0 {
-		t.Fatalf("点名仅客户端账号应记为 skipped: %+v", run)
+	if checkinAuth != "Bearer at-wb-wb-only-1" {
+		t.Fatalf("签到请求未使用 wbcreds 凭证: Authorization=%q", checkinAuth)
 	}
-	if len(run.Details) != 1 || run.Details[0].Status != TaskSkipped || !strings.Contains(run.Details[0].Message, "仅官方客户端") {
-		t.Fatalf("跳过原因未标明仅官方客户端: %+v", run.Details)
+	if len(run.Details) != 1 || !strings.Contains(run.Details[0].Message, "签到成功") {
+		t.Fatalf("签到结果异常: %+v", run.Details)
+	}
+
+	// 显式点名同样正常执行
+	run = sch.RunFor(TaskCheckin, "manual", []string{"wb-only-1"})
+	if run.Total != 1 || run.Success != 1 {
+		t.Fatalf("点名仅客户端账号应正常执行: %+v", run)
+	}
+}
+
+// 仅客户端账号的保活刷新：读 wbcreds、刷新后写回 wbcreds，不污染账号池目录。
+func TestKeepaliveRefreshWritesBackToWorkBuddyCred(t *testing.T) {
+	svc := newTestService(t)
+	seedWorkBuddyCred(t, svc, "wb-only-1", "仅客户端账号", 2*time.Hour) // 落在 168h 临期窗口内 → 触发刷新
+
+	var gotPath, gotRefresh, gotAuth string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == upstreamRefreshPath {
+			gotPath, gotRefresh, gotAuth = r.URL.Path, r.Header.Get("X-Refresh-Token"), r.Header.Get("Authorization")
+			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"accessToken":"at-refreshed","refreshToken":"rt-refreshed","expiresIn":7200,"domain":"www.workbuddy.cn"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{}}`))
+	}))
+	defer up.Close()
+
+	sch := NewScheduler(svc)
+	sch.up.baseCN, sch.up.baseGlobal, sch.up.baseWorkBuddy = up.URL, up.URL, up.URL
+	sch.up.billingCN, sch.up.billingGlobal = up.URL, up.URL
+
+	acc, ok := svc.FindAccount("wb-only-1")
+	if !ok {
+		t.Fatal("未找到仅客户端账号")
+	}
+	det := sch.doKeepalive(acc)
+	if det.Status != TaskSuccess || !strings.Contains(det.Message, "token 已刷新") {
+		t.Fatalf("仅客户端账号保活失败: %+v", det)
+	}
+	if gotPath != upstreamRefreshPath || gotRefresh != "rt-wb-wb-only-1" || gotAuth != "Bearer at-wb-wb-only-1" {
+		t.Fatalf("刷新请求异常: path=%q refresh=%q auth=%q", gotPath, gotRefresh, gotAuth)
+	}
+	cred, nick, err := svc.LoadWorkBuddyClientCred("wb-only-1")
+	if err != nil {
+		t.Fatalf("刷新后读取 wbcreds 失败: %v", err)
+	}
+	if cred.AccessToken != "at-refreshed" || cred.RefreshToken != "rt-refreshed" || nick != "仅客户端账号" {
+		t.Fatalf("刷新结果未写回 wbcreds: %+v nick=%q", cred, nick)
+	}
+	if pool := LoadCredentials(svc.AuthDir()); len(pool) != 0 {
+		t.Fatalf("仅客户端账号刷新不应写入账号池目录: %+v", pool)
 	}
 }
 

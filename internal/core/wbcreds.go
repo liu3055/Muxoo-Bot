@@ -15,8 +15,10 @@ import (
 // 而 WorkBuddy 5.13.1+ 官方客户端已经改用 workbuddy.cn 域，两个域的令牌互不认可：
 // 把池里的旧域凭证写进官方登录位会在约 30 秒后被客户端注销，并连带作废池凭证。
 //
-// 这里单独保存通过「官方客户端」扫码通道（workbuddy.cn 设备授权）取得的凭证，
-// 仅供切号写入官方登录位时使用，不覆盖账号池凭证、也不作为网关聊天凭证。
+// 这里单独保存通过「官方客户端」扫码通道（workbuddy.cn 设备授权）取得的凭证：
+//   - 切号时写入官方登录位；
+//   - 账号任务（签到/旅行/保活/成长/查余额/用量）按账号来源读取它，刷新后的 token 也写回这里；
+//   - 不覆盖账号池凭证，也不参与网关选号/转发（网关仍只使用账号池 auth_dir 里的凭证）。
 
 func (s *Service) workBuddyCredsDir() string {
 	return filepath.Join(filepath.Dir(s.ConfigPath()), "wbcreds")
