@@ -98,6 +98,32 @@ func TestClientSwitchPrecheckChannels(t *testing.T) {
 	}
 }
 
+// 切换后看护：登录位稳定后补存官方登录快照（覆盖 verify 提前成功时抓到的中间态快照）。
+func TestWatchSwitchedSessionCapturesSettledSnapshot(t *testing.T) {
+	svc := newTestService(t)
+	const uid = "uid-settle"
+	authFile := filepath.Join(t.TempDir(), "workbuddy-desktop.info")
+	raw := []byte(`{"account":{"uid":"` + uid + `","nickname":"目标"},"auth":{"accessToken":"at-1","refreshToken":"rt-1","domain":"www.workbuddy.cn"}}`)
+	if err := os.WriteFile(authFile, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// 模拟 verify 提前成功时抓到的旧快照（迁移中间态）
+	if err := os.MkdirAll(filepath.Dir(svc.officialSessionSnapshotPath(uid)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(svc.officialSessionSnapshotPath(uid), []byte("stale"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	svc.watchSwitchedSessionFor(uid, authFile, "", "wbcreds", svc.clientSwitchBackupDir(), 2200*time.Millisecond)
+	got, err := os.ReadFile(svc.officialSessionSnapshotPath(uid))
+	if err != nil {
+		t.Fatalf("读取快照失败: %v", err)
+	}
+	if string(got) != string(raw) {
+		t.Fatalf("稳定后应补存最新登录位为快照，got=%q", string(got))
+	}
+}
+
 // 凭证来源选择：wbcreds 比官方登录快照更新时，应优先 wbcreds（旧快照可能已被 revoke）。
 func TestWorkBuddyCredNewerThanSnapshot(t *testing.T) {
 	svc := newTestService(t)

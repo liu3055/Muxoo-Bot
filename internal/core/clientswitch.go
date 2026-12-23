@@ -43,6 +43,13 @@ const EventClientSwitch = "clientswitch:progress"
 // 「假成功」：客户端稍后拒绝凭证并 clean()（写登标记 + 删登录文件）→ 登录随之失效。
 const clientVerifyWaitAfterStart = 90 * time.Second
 
+// clientSwitchWatchWindow 切换成功后的后台看护窗口。
+// WorkBuddy 5.13+ 启动后会异步做「明文→密文迁移 + 首次 token 刷新」，实测存在内部两个认证
+// 存储没同步上新令牌的情况：切换瞬间验证通过后约 30~60 秒，客户端自己刷新失败并登出
+// （界面弹「登录已失效」）。看护窗口内监测登录位：一旦目标账号被登出，自动回滚到切换前的
+// 登录备份并重启客户端；登录位稳定后则补存客户端刷新后的最新官方登录快照。
+const clientSwitchWatchWindow = 90 * time.Second
+
 // OfficialClientAuthFile 官方客户端当前实际读写的登录位路径。
 //
 // WorkBuddy 5.13.1+ 把登录位从「扩展数据目录/Data/Public/auth」迁移到了
@@ -792,7 +799,102 @@ func (s *Service) clientSwitchAccount(uid string, selected map[string]bool) erro
 	}
 	switchStep("done", "切换完成，客户端已以 "+acc.Nickname+" 的身份登录")
 	s.Store().Audit("client.switch", uid, "official="+pre.OfficialAuthFile+" source="+credSource)
+	// 后台看护：等客户端完成首次刷新后补存快照；若目标账号随即被客户端登出，自动回滚到切换前登录
+	go s.watchSwitchedSession(uid, pre.OfficialAuthFile, backup, credSource, logDir)
 	return nil
+}
+
+// watchSwitchedSession 切换成功后的后台看护（不阻塞切换返回）：
+//  1. 登录位稳定后（客户端完成明文→密文迁移与首次 token 刷新）补存该账号的官方登录快照——
+//     verify 的提前成功只等到第一次改写（常是迁移），此时刷新可能还没写回，立即存的快照可能是旧一代；
+//  2. 看护窗口内若目标账号被客户端自行登出（出现登出标记/登录位被删/被改写成别的账号），
+//     自动回滚到切换前的登录备份并重启客户端，避免用户停留在「登录已失效」界面。
+func (s *Service) watchSwitchedSession(uid, authFile, backup, credSource, logDir string) {
+	s.watchSwitchedSessionFor(uid, authFile, backup, credSource, logDir, clientSwitchWatchWindow)
+}
+
+func (s *Service) watchSwitchedSessionFor(uid, authFile, backup, credSource, logDir string, window time.Duration) {
+	deadline := time.Now().Add(window)
+	var lastSize, lastMod int64 = -1, -1
+	var stableSince time.Time
+	settled := false
+	for time.Now().Before(deadline) {
+		time.Sleep(500 * time.Millisecond)
+		// 用户又发起了新的切换：让位给新切换，不再看护
+		if s.switchBusy.Load() {
+			return
+		}
+		reason := ""
+		if fileExists(officialAuthLogoutMarker(authFile)) {
+			reason = "客户端写入登出标记"
+		} else if raw, rerr := os.ReadFile(authFile); rerr != nil || len(raw) == 0 {
+			reason = "登录位被删除"
+		} else if got := clientSessionUID(raw); got != "" && got != uid {
+			reason = "登录位被改写成账号 " + got
+		} else if st, serr := os.Stat(authFile); serr == nil {
+			if st.Size() == lastSize && st.ModTime().UnixNano() == lastMod {
+				if !stableSince.IsZero() && time.Since(stableSince) >= 3*time.Second && !settled {
+					settled = true
+					s.saveOfficialSessionSnapshot(uid, raw)
+					switchLog(logDir, "post-switch snapshot settled uid=%s bytes=%d", uid, len(raw))
+				}
+			} else {
+				lastSize, lastMod = st.Size(), st.ModTime().UnixNano()
+				stableSince = time.Now()
+				settled = false
+			}
+		}
+		if reason != "" {
+			s.recoverAfterPostSwitchLogout(uid, authFile, backup, credSource, logDir, reason)
+			return
+		}
+	}
+	// 窗口结束：补存最终稳定的登录位（若仍属于目标账号）
+	if raw, rerr := os.ReadFile(authFile); rerr == nil && len(raw) > 0 && clientSessionUID(raw) == uid &&
+		!fileExists(officialAuthLogoutMarker(authFile)) {
+		s.saveOfficialSessionSnapshot(uid, raw)
+	}
+}
+
+// recoverAfterPostSwitchLogout 切换成功后目标账号又被客户端自行登出时的自动回滚：
+// 停客户端 → 写回切换前的登录备份（backup 为空则清理）→ 清登出标记 → 重启客户端 →
+// 把目标账号标记为「需重新登录」并通知界面。
+func (s *Service) recoverAfterPostSwitchLogout(uid, authFile, backup, credSource, logDir, reason string) {
+	// 与手动切换互斥；拿不到锁说明用户正在切换，交给新切换处理
+	if !s.switchBusy.CompareAndSwap(false, true) {
+		return
+	}
+	defer s.switchBusy.Store(false)
+	// 二次确认：可能刚好已被恢复/改写
+	if raw, rerr := os.ReadFile(authFile); rerr == nil && len(raw) > 0 &&
+		clientSessionUID(raw) == uid && !fileExists(officialAuthLogoutMarker(authFile)) {
+		return
+	}
+	switchLog(logDir, "post-switch logout uid=%s source=%s reason=%s backup=%s", uid, credSource, reason, backup)
+	bin, _, ferr := findOfficialClient(s.GetConfig().Inject.ClientPath)
+	if ferr == nil {
+		_ = stopOfficialClient(bin, bin)
+		time.Sleep(1200 * time.Millisecond)
+	}
+	if rberr := rollbackOfficialAuth(authFile, backup); rberr != nil {
+		switchLog(logDir, "post-switch rollback failed uid=%s err=%v", uid, rberr)
+		return
+	}
+	// 目标账号的客户端登录凭证已被客户端注销：标记「需重新登录」，提示用户重新扫码授权
+	s.Store().MutateAccountState(uid, func(st *AccountState) {
+		st.NeedsRelogin = true
+		st.Note = "切换到该账号后客户端登录态失效（" + reason + "），请重新扫码授权该账号"
+	})
+	EmitEvent(EventAccountStatus, map[string]any{"uid": uid, "status": "relogin"})
+	if ferr == nil {
+		_ = startOfficialClient(bin, s.GetConfig().Inject.Port)
+	}
+	msg := "目标账号登录态在客户端刷新后失效（" + reason + "），已自动切回切换前的账号；请重新扫码授权该账号后再切换"
+	if backup == "" {
+		msg = "目标账号登录态在客户端刷新后失效（" + reason + "），已清理失效登录；请重新扫码授权该账号后再切换"
+	}
+	switchLog(logDir, "post-switch rollback done uid=%s backup=%s", uid, backup)
+	EmitEvent(EventClientSwitch, map[string]any{"step": "error", "uid": uid, "message": msg})
 }
 
 // retrySwitchWithWorkBuddyCred 快照失效时的自动重试：用账号的官方客户端域凭证

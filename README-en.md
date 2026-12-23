@@ -50,6 +50,12 @@
 - Credential-source tweak: when both an official login snapshot and wbcreds exist for the target, the
   more recently updated one wins (e.g. after re-authorizing by QR, wbcreds is newer while the old
   snapshot's session has been revoked), avoiding one failed retry
+- 90-second post-switch watch: WorkBuddy performs a plaintext→ciphertext migration and its first token
+  refresh asynchronously after launch; the switch can verify successfully yet the client logs itself out
+  30–60 seconds later with "login expired". A background watcher now keeps an eye on the auth file:
+  once it settles, the post-refresh official auth file is re-snapshotted; if the target account gets
+  logged out, the previous login backup is restored automatically, the client restarted, and the target
+  account flagged as "re-login required" with a prompt to scan again
 
 ### v1.0.22
 
