@@ -28,7 +28,8 @@ export function CheckUpdate(): $CancellablePromise<$models.UpdateInfo | null> {
 /**
  * DownloadUpdate 下载指定安装包到本地更新缓存目录，返回落盘绝对路径。
  * 仅允许下载 CheckUpdate 返回的 GitHub Release 直链（防 SSRF / 任意文件写）；
- * 下载过程推送 update:progress 进度事件，完成后按 Release 内 checksums.txt 做 sha256 校验。
+ * 下载依次尝试「github.com 直连 → GitHub API 资产通道 → gh-proxy 镜像」，
+ * 过程推送 update:progress 进度事件，完成后按 Release 内 checksums.txt 做 sha256 校验。
  */
 export function DownloadUpdate(downloadURL: string): $CancellablePromise<string> {
     return $Call.ByID(2008510892, downloadURL);

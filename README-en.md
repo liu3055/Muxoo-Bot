@@ -65,6 +65,9 @@
 - Auto-update downloads now fall back across multiple channels: when direct github.com times out or is
   reset, it retries via the GitHub API asset endpoint and the gh-proxy mirror; checksums.txt uses the same
   fallback chain, fixing "download failed: dial tcp ... timeout" on flaky networks
+- Fixed Windows in-app update leaving the old version running / a stale `.old.exe` on the desktop: a
+  detached helper now waits for the old process to exit, cleans up the old file and starts the new
+  version (the old fixed 2-second delay could lose the race with the single-instance mutex)
 ### v1.0.22
 
 **Fixes: switching robustness + selected sessions sync back into the original session**

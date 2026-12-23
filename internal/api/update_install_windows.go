@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 )
 
@@ -58,12 +59,34 @@ func installUpdate(updateExe string, isNSIS bool) error {
 		return fmt.Errorf("替换主程序失败: %w", err)
 	}
 
-	// 新进程延迟 2s 拉起（等旧进程完全退出），失败时旧版仍在，可手动重启
-	cmd := exec.Command("cmd", "/C", fmt.Sprintf(`timeout /t 2 /nobreak >nul & start "" "%s"`, exePath))
+	// 用独立的系统脚本助手等待旧进程完全退出后再清理 .old.exe 并拉起新版本。
+	// 注意不能简单「延迟 2 秒再 start」：app.Quit() 退出、释放单实例互斥体可能超过 2 秒，
+	// 新进程会被单实例保护拦下直接退出；旧 .old.exe 也会残留在桌面被误点（仍显示旧版本号）。
+	oldPid := os.Getpid()
+	script := windowsUpdateHelperScript(oldPid, oldExe, newExe, exePath)
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("计划重启失败（新版已就位，重启应用即生效）: %w", err)
 	}
 	quitApp()
 	return nil
+}
+
+// windowsUpdateHelperScript 生成更新助手脚本：等待旧进程退出（超时则结束它）→ 清理
+// .old.exe / 临时新文件 → 若新版本尚未被手动启动则拉起它。路径按 PowerShell 单引号规则转义。
+func windowsUpdateHelperScript(oldPid int, oldExe, newExe, exePath string) string {
+	ps := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+	return fmt.Sprintf(`$ErrorActionPreference = 'SilentlyContinue'
+$oldPid = %d
+$deadline = (Get-Date).AddSeconds(15)
+while ((Get-Date) -lt $deadline -and (Get-Process -Id $oldPid -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 150 }
+$p = Get-Process -Id $oldPid -ErrorAction SilentlyContinue
+if ($p -and $p.ProcessName -like 'Muxoo*') { Stop-Process -Id $oldPid -Force -ErrorAction SilentlyContinue }
+Start-Sleep -Milliseconds 400
+for ($i = 0; $i -lt 20; $i++) { Remove-Item -LiteralPath %s -Force -ErrorAction SilentlyContinue; if (-not (Test-Path -LiteralPath %s)) { break }; Start-Sleep -Milliseconds 200 }
+Remove-Item -LiteralPath %s -Force -ErrorAction SilentlyContinue
+$exeName = [System.IO.Path]::GetFileNameWithoutExtension(%s)
+if (-not (Get-Process -Name $exeName -ErrorAction SilentlyContinue)) { Start-Process -FilePath %s }
+`, oldPid, ps(oldExe), ps(oldExe), ps(newExe), ps(exePath), ps(exePath))
 }
