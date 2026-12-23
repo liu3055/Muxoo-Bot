@@ -332,3 +332,83 @@ func TestRefreshBalanceNowForClientOnlyAccount(t *testing.T) {
 		t.Fatalf("余额请求未使用 wbcreds: auth=%q domain=%q", gotAuth, gotDomain)
 	}
 }
+
+// 仅客户端账号保活：wbcreds 已被官方客户端消费（快照比 wbcreds 新）时，不再用旧 RT 刷新
+// （避免 12153 误标「需重新登录」），如实记为 skipped 且账号保持在线。
+func TestKeepaliveSkipsConsumedWorkBuddyCred(t *testing.T) {
+	svc := newTestService(t)
+	const uid = "wb-consumed"
+	seedWorkBuddyCred(t, svc, uid, "仅客户端账号", 2*time.Hour) // 临期窗口内，本会触发刷新
+	writeSnapshotForTest(t, svc, uid, time.Now().Add(time.Minute))
+
+	var hits int
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == upstreamRefreshPath {
+			hits++
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{}}`))
+	}))
+	defer up.Close()
+	sch := NewScheduler(svc)
+	sch.up.baseCN, sch.up.baseGlobal, sch.up.baseWorkBuddy = up.URL, up.URL, up.URL
+	sch.up.billingCN, sch.up.billingGlobal = up.URL, up.URL
+
+	acc, ok := svc.FindAccount(uid)
+	if !ok {
+		t.Fatal("未找到仅客户端账号")
+	}
+	det := sch.doKeepalive(acc)
+	if det.Status != TaskSkipped || !strings.Contains(det.Message, "被官方客户端刷新轮换") {
+		t.Fatalf("应跳过刷新并说明原因: %+v", det)
+	}
+	if hits != 0 {
+		t.Fatalf("wbcreds 已被消费时不应调用刷新接口，实际调用 %d 次", hits)
+	}
+	if st := svc.Store().AccountState(uid); st.NeedsRelogin {
+		t.Fatalf("不应把账号标为需重新登录: %+v", st)
+	}
+	if cred, _, err := svc.LoadWorkBuddyClientCred(uid); err != nil || cred.RefreshToken != "rt-wb-"+uid {
+		t.Fatalf("wbcreds 不应被改动: %+v err=%v", cred, err)
+	}
+}
+
+// 仅客户端账号重新扫码后（wbcreds 比快照新）：保活仍正常刷新并写回 wbcreds，
+// 官方登录快照（切号用）保持不动——两条凭证链互不干扰。
+func TestKeepaliveRefreshesFreshWorkBuddyCredDespiteOldSnapshot(t *testing.T) {
+	svc := newTestService(t)
+	const uid = "wb-fresh"
+	seedWorkBuddyCred(t, svc, uid, "仅客户端账号", 2*time.Hour)
+	snapPath := writeSnapshotForTest(t, svc, uid, time.Now().Add(-2*time.Hour))
+	oldSnap, _ := os.ReadFile(snapPath)
+
+	var hits int
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == upstreamRefreshPath {
+			hits++
+			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"accessToken":"at-refreshed","refreshToken":"rt-refreshed","expiresIn":7200,"domain":"www.workbuddy.cn"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{}}`))
+	}))
+	defer up.Close()
+	sch := NewScheduler(svc)
+	sch.up.baseCN, sch.up.baseGlobal, sch.up.baseWorkBuddy = up.URL, up.URL, up.URL
+	sch.up.billingCN, sch.up.billingGlobal = up.URL, up.URL
+
+	acc, _ := svc.FindAccount(uid)
+	det := sch.doKeepalive(acc)
+	if det.Status != TaskSuccess || !strings.Contains(det.Message, "token 已刷新") {
+		t.Fatalf("wbcreds 比快照新时应正常刷新: %+v", det)
+	}
+	if hits != 1 {
+		t.Fatalf("刷新接口调用次数 = %d, want 1", hits)
+	}
+	if cred, _, _ := svc.LoadWorkBuddyClientCred(uid); cred.AccessToken != "at-refreshed" || cred.RefreshToken != "rt-refreshed" {
+		t.Fatalf("刷新结果未写回 wbcreds: %+v", cred)
+	}
+	if nowSnap, _ := os.ReadFile(snapPath); string(nowSnap) != string(oldSnap) {
+		t.Fatal("保活刷新不应改动官方登录快照")
+	}
+}

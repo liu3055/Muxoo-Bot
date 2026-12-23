@@ -47,9 +47,14 @@
   compared against the target's `workbuddy` realm. `workbuddy` and `cn` now count as the same domestic
   channel; only switching to `global` is rejected. After the precheck passes, the session picker opens
   as usual and the selected sessions are cloned/synced to the target account
-- Credential-source tweak: when both an official login snapshot and wbcreds exist for the target, the
-  more recently updated one wins (e.g. after re-authorizing by QR, wbcreds is newer while the old
-  snapshot's session has been revoked), avoiding one failed retry
+- Credential-source tweak: when an official login snapshot exists it is now **always preferred** for
+  switching (even if wbcreds is newer), so the client's startup refresh no longer rotates and invalidates
+  the wbcreds refresh token; wbcreds stays a separate credential chain for account tasks/keepalive (which
+  renews it automatically after one re-scan). If the snapshot fails verification, switching still falls
+  back to wbcreds automatically
+- Keepalive/task refresh detects a "consumed" wbcreds (snapshot newer than wbcreds) and skips refreshing
+  with the rotated stale refresh token instead of hitting 12153 and falsely flagging "re-login required";
+  the account stays online and the official client login / switching are unaffected
 - 90-second post-switch watch: WorkBuddy performs a plaintext→ciphertext migration and its first token
   refresh asynchronously after launch; the switch can verify successfully yet the client logs itself out
   30–60 seconds later with "login expired". A background watcher now keeps an eye on the auth file:

@@ -323,8 +323,7 @@ func (s *Service) loadOfficialSessionSnapshot(uid string) ([]byte, bool) {
 }
 
 // workBuddyCredNewerThanSnapshot 账号的官方客户端域凭证（wbcreds/<uid>.json）是否比官方登录快照
-// （clientswitch/sessions/<uid>.info）更新。两者都可能被官方客户端刷新轮换作废，更新的那份更
-// 可能是当前有效代：例如重新扫码授权后 wbcreds 已更新，而旧快照对应的会话已被官方 revoke。
+// （clientswitch/sessions/<uid>.info）更新。
 func (s *Service) workBuddyCredNewerThanSnapshot(uid string) bool {
 	wbInfo, err := os.Stat(s.workBuddyCredPath(uid))
 	if err != nil {
@@ -335,6 +334,50 @@ func (s *Service) workBuddyCredNewerThanSnapshot(uid string) bool {
 		return false
 	}
 	return wbInfo.ModTime().After(snapInfo.ModTime())
+}
+
+// loadSwitchTargetCred 读取切号目标可用的官方域凭证：**有官方登录快照就优先快照**，即使
+// wbcreds 更新时间更晚也不用 wbcreds。
+//   - 快照是官方客户端自己刷新后的最新一代，写回它客户端可直接续上原有登录链；
+//   - wbcreds（扫码得到的独立会话）一旦被写进登录位，客户端启动刷新就会轮换掉它的 RT，
+//     使 wbcreds 变成失效旧一代。切号不消费 wbcreds，它才能留给账号任务/保活独立续期；
+//   - 快照失效（verify 失败）时仍会自动回退用 wbcreds 重试，不影响可用性。
+func (s *Service) loadSwitchTargetCred(uid string) (snapshot []byte, wb *UpstreamCred) {
+	if raw, ok := s.loadOfficialSessionSnapshot(uid); ok {
+		return raw, nil
+	}
+	if wb, _, err := s.LoadWorkBuddyClientCred(uid); err == nil && wb != nil {
+		return nil, wb
+	}
+	return nil, nil
+}
+
+// workBuddyCredConsumedByClient 仅客户端账号的 wbcreds 是否已被官方客户端「消费」：
+// wbcreds 存在，且该账号的官方登录快照比 wbcreds 更新（客户端用这份 wbcreds 登录后
+// 刷新过令牌并写出新快照）。此时 wbcreds 里的 refresh token 很可能已被轮换失效，
+// 保活/任务续期不应再拿它去刷新（否则会被 12153 拒绝并误标「需重新登录」）。
+// 返回 (是否已消费, 快照修改时间)。
+func (s *Service) workBuddyCredConsumedByClient(uid string) (bool, time.Time) {
+	if !isSafeSnapshotUID(uid) {
+		return false, time.Time{}
+	}
+	wbInfo, err := os.Stat(s.workBuddyCredPath(uid))
+	if err != nil {
+		return false, time.Time{}
+	}
+	snapPath := s.officialSessionSnapshotPath(uid)
+	raw, err := os.ReadFile(snapPath)
+	if err != nil || len(raw) == 0 || clientSessionUID(raw) != uid {
+		return false, time.Time{}
+	}
+	snapInfo, err := os.Stat(snapPath)
+	if err != nil {
+		return false, time.Time{}
+	}
+	if snapInfo.ModTime().After(wbInfo.ModTime()) {
+		return true, snapInfo.ModTime()
+	}
+	return false, time.Time{}
 }
 
 // officialClientRealmDomain 官方客户端当前登录位使用的认证域：
@@ -518,19 +561,17 @@ func (s *Service) clientSwitchAccount(uid string, selected map[string]bool) erro
 	// 0. 决定本次写入的凭证来源（优先级从高到低）：
 	//   a) 目标账号 == 官方当前账号：直接用官方登录位，不刷新不重写；
 	//   b) 目标账号有「官方登录快照」（最后一次离开官方客户端时保存的原文，令牌是官方登录域
-	//      当前一代）：直接写回快照，完全不动账号池凭证；
+	//      当前一代）：直接写回快照，完全不动账号池凭证；**有快照时始终优先快照**，即使 wbcreds
+	//      更新也不用它——切号不消费 wbcreds，让它留给账号任务/保活独立续期；
 	//   c) 目标账号有「官方客户端域凭证」（wbcreds/<uid>.json，由 Muxoo 的「官方客户端」扫码通道
-	//      在 workbuddy.cn 域签发）：用它构造登录位。快照因官方客户端后续刷新而失效时自动回退到它；
+	//      在 workbuddy.cn 域签发）：没有快照（首次切过去）或快照验证失败重试时使用；
 	//   d) 账号池凭证：仅当它的登录域与官方客户端当前登录域一致时才可用（旧版客户端 5.13.0-）；
 	//      域不一致直接拒绝——WorkBuddy 5.13+ 已改用 workbuddy.cn 域，池里的旧域令牌写进去会
 	//      先显示登录成功、约 30 秒后被客户端自动注销，还会因 RT 复用把池凭证一并作废。
 	var cred *UpstreamCred
 	var snapshotPayload []byte // 非空 = 直接写回该账号的官方登录快照原文
 	credSource := ""
-	// 官方登录快照与 wbcreds 都可能因官方客户端刷新轮换而失效：两份都在时优先「更新的那一份」
-	// （更可能是当前有效代）。例如重新扫码授权后 wbcreds 已更新，旧快照对应的会话已被官方 revoke。
-	snapRaw, hasSnap := s.loadOfficialSessionSnapshot(uid)
-	wbNewer := hasSnap && s.workBuddyCredNewerThanSnapshot(uid)
+	snapRaw, wbCred := s.loadSwitchTargetCred(uid)
 	useSnapshot := func() {
 		snapshotPayload = snapRaw
 		credSource = "snapshot"
@@ -539,36 +580,25 @@ func (s *Service) clientSwitchAccount(uid string, selected map[string]bool) erro
 	}
 	if sameAccount {
 		switchStep("refresh", "目标账号已是官方客户端当前登录账号，跳过凭证刷新与登录位重写")
-	// 登录位不存在/读不到当前账号（客户端刚自行登出、登录位被删）：旧快照很可能
-	// 已被客户端刷新轮换作废，通常优先用官方客户端授权凭证（wbcreds）；但若快照比 wbcreds
-	// 更新（客户端最后刷新后由看护补存），则让给下面的 snapshot 分支用更新的快照。
-	} else if pre.CurrentUID == "" && s.HasWorkBuddyClientCred(uid) && !(hasSnap && !wbNewer) {
-		wb, _, werr := s.LoadWorkBuddyClientCred(uid)
-		if werr != nil || wb == nil {
-			return fmt.Errorf("读取官方客户端授权凭证失败: %v", werr)
+	} else if snapRaw != nil {
+		if s.workBuddyCredNewerThanSnapshot(uid) {
+			switchLog(logDir, "cred prefer snapshot over newer wbcreds target=%s", uid)
 		}
-		if wb.UID != "" && wb.UID != uid {
-			return fmt.Errorf("官方客户端授权凭证属于账号 %s，与目标账号 %s 不一致，请重新扫码授权", wb.UID, uid)
-		}
-		cred = wb
-		credSource = "wbcreds-no-current"
-		switchLog(logDir, "cred source=wbcreds(no-current) target=%s domain=%s expiresAt=%d", uid, wb.Domain, wb.ExpiresAtUnix)
-		switchStep("refresh", "官方客户端当前未登录，使用该账号的官方客户端授权凭证（workbuddy.cn 域）恢复登录")
-	} else if hasSnap && !wbNewer {
 		useSnapshot()
-	} else if wb, _, werr := s.LoadWorkBuddyClientCred(uid); werr == nil && wb != nil {
-		if wb.UID != "" && wb.UID != uid {
-			return fmt.Errorf("官方客户端授权凭证属于账号 %s，与目标账号 %s 不一致，请重新扫码授权", wb.UID, uid)
+	} else if wbCred != nil {
+		if wbCred.UID != "" && wbCred.UID != uid {
+			return fmt.Errorf("官方客户端授权凭证属于账号 %s，与目标账号 %s 不一致，请重新扫码授权", wbCred.UID, uid)
 		}
-		if hasSnap {
-			switchLog(logDir, "snapshot older than wbcreds, prefer wbcreds target=%s", uid)
+		cred = wbCred
+		if pre.CurrentUID == "" {
+			credSource = "wbcreds-no-current"
+			switchLog(logDir, "cred source=wbcreds(no-current) target=%s domain=%s expiresAt=%d", uid, wbCred.Domain, wbCred.ExpiresAtUnix)
+			switchStep("refresh", "官方客户端当前未登录，使用该账号的官方客户端授权凭证（workbuddy.cn 域）恢复登录")
+		} else {
+			credSource = "wbcreds"
+			switchLog(logDir, "cred source=wbcreds target=%s domain=%s expiresAt=%d", uid, wbCred.Domain, wbCred.ExpiresAtUnix)
+			switchStep("refresh", "使用该账号的官方客户端授权凭证（workbuddy.cn 域）")
 		}
-		cred = wb
-		credSource = "wbcreds"
-		switchLog(logDir, "cred source=wbcreds target=%s domain=%s expiresAt=%d", uid, wb.Domain, wb.ExpiresAtUnix)
-		switchStep("refresh", "使用该账号的官方客户端授权凭证（workbuddy.cn 域）")
-	} else if hasSnap {
-		useSnapshot()
 	} else {
 		switchStep("refresh", "刷新账号凭证（写入前先续期，拿到未被客户端侧轮换作废的最新令牌）")
 		cred, err = LoadUpstreamCred(s.AuthDir(), acc.Credential)

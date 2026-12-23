@@ -599,6 +599,9 @@ func (s *Scheduler) execute(taskType string, a Account) TaskRunDetail {
 	// （对齐网关 chat 链路的 401 刷新重试语义）。
 	if det.Status == TaskFailed && a.HasRefresh && isAuthRejectedMessage(det.Message) {
 		if rd, ok := s.tryRefresh(a); !ok {
+			if rd.Status == TaskSkipped {
+				return rd
+			}
 			rd.Message = "上游 401 后自动续期失败：" + rd.Message
 			return rd
 		}
@@ -712,6 +715,13 @@ func (s *Scheduler) tryRefresh(a Account) (det TaskRunDetail, ok bool) {
 		return TaskRunDetail{UID: a.UID, Status: TaskFailed,
 			Message: "token 临期且凭证缺少 refreshToken，无法自动刷新，需重新扫码授权登录"}, false
 	}
+	if a.ClientOnly {
+		if consumed, snapAt := s.svc.workBuddyCredConsumedByClient(a.UID); consumed {
+			return TaskRunDetail{UID: a.UID, Status: TaskSkipped,
+				Message: "wbcreds 凭证已被官方客户端刷新轮换（官方登录快照更新于 " + snapAt.Format("2006-01-02 15:04") +
+					"），旧 refresh token 不再用于续期；官方客户端登录态与切号不受影响；如需恢复任务凭证自动续期，请在【接入账号】→【官方客户端】重新扫码一次"}, false
+		}
+	}
 	nc, err := s.up.refreshToken(cred)
 	if err != nil {
 		if isReloginRequired(err) {
@@ -755,6 +765,9 @@ func (s *Scheduler) doKeepalive(a Account) TaskRunDetail {
 				// 本地未到期但上游 401：AT 已被吊销（本地 expiresAt 是假时钟），
 				// 强制续期一次并用新 token 重查余额，否则死 token 会一直用到本地假到期
 				if rd, ok := s.tryRefresh(a); !ok {
+					if rd.Status == TaskSkipped {
+						return rd
+					}
 					return TaskRunDetail{UID: a.UID, Status: TaskFailed,
 						Message: "上游 401 后自动续期失败：" + rd.Message}
 				}
@@ -773,6 +786,16 @@ func (s *Scheduler) doKeepalive(a Account) TaskRunDetail {
 				msg += "；" + note
 			}
 			return TaskRunDetail{UID: a.UID, Status: TaskSuccess, Message: msg}
+		}
+	}
+	// 仅客户端账号：官方客户端已经用这份 wbcreds 登录并刷新过（快照比 wbcreds 新），
+	// 其中的 refresh token 已被轮换失效。不要再拿旧 RT 去刷新（会被 12153 拒绝并误标
+	// 「需重新登录」）；官方登录态以快照为准，切号优先用快照不受影响。
+	if a.ClientOnly {
+		if consumed, snapAt := s.svc.workBuddyCredConsumedByClient(a.UID); consumed {
+			return TaskRunDetail{UID: a.UID, Status: TaskSkipped,
+				Message: "wbcreds 凭证已被官方客户端刷新轮换（官方登录快照更新于 " + snapAt.Format("2006-01-02 15:04") +
+					"），无需再用旧 refresh token 刷新，账号保持在线；官方客户端登录态与切号不受影响；如需让任务凭证自动续期，请在【接入账号】→【官方客户端】重新扫码一次"}
 		}
 	}
 	nc, err := s.up.refreshToken(cred)

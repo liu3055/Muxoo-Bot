@@ -159,3 +159,83 @@ func TestWorkBuddyCredNewerThanSnapshot(t *testing.T) {
 		t.Fatal("没有快照时不应判定 wbcreds 更新")
 	}
 }
+
+// writeSnapshotForTest 写一份属于 uid 的官方登录快照（内容合法即可，uid 会被校验）。
+func writeSnapshotForTest(t *testing.T, svc *Service, uid string, mod time.Time) string {
+	t.Helper()
+	p := svc.officialSessionSnapshotPath(uid)
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	raw := []byte(`{"account":{"uid":"` + uid + `","nickname":"测试"},"auth":{"accessToken":"at-snap-` + uid +
+		`","refreshToken":"rt-snap-` + uid + `","domain":"www.workbuddy.cn"}}`)
+	if err := os.WriteFile(p, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !mod.IsZero() {
+		if err := os.Chtimes(p, mod, mod); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return p
+}
+
+// 切号凭证来源：有官方登录快照时始终优先快照，即使 wbcreds 更新也不消费 wbcreds
+// （wbcreds 留给账号任务/保活独立续期）；没有快照时才回退 wbcreds。
+func TestLoadSwitchTargetCredPrefersSnapshotOverNewerWorkBuddyCred(t *testing.T) {
+	svc := newTestService(t)
+	const uid = "uid-pref"
+	seedWorkBuddyCred(t, svc, uid, "测试账号", 24*time.Hour)
+	snapPath := writeSnapshotForTest(t, svc, uid, time.Now().Add(-2*time.Hour))
+
+	if !svc.workBuddyCredNewerThanSnapshot(uid) {
+		t.Fatal("前置条件：wbcreds 应比快照新")
+	}
+	gotSnap, wb := svc.loadSwitchTargetCred(uid)
+	if gotSnap == nil || wb != nil {
+		t.Fatalf("有快照时应优先返回快照（不消费 wbcreds）: snap=%v wb=%+v", gotSnap != nil, wb)
+	}
+	if !strings.Contains(string(gotSnap), "at-snap-"+uid) {
+		t.Fatalf("返回的快照内容异常: %s", gotSnap)
+	}
+
+	if err := os.Remove(snapPath); err != nil {
+		t.Fatal(err)
+	}
+	gotSnap, wb = svc.loadSwitchTargetCred(uid)
+	if gotSnap != nil || wb == nil || wb.UID != uid || wb.AccessToken != "at-wb-"+uid {
+		t.Fatalf("无快照时应回退 wbcreds: snap=%v wb=%+v", gotSnap != nil, wb)
+	}
+}
+
+// wbcreds 是否已被官方客户端消费（快照比 wbcreds 新且属于同一账号）。
+func TestWorkBuddyCredConsumedByClient(t *testing.T) {
+	svc := newTestService(t)
+	const uid = "uid-consumed"
+	seedWorkBuddyCred(t, svc, uid, "测试账号", 24*time.Hour)
+
+	if consumed, _ := svc.workBuddyCredConsumedByClient(uid); consumed {
+		t.Fatal("没有快照时不应判定 wbcreds 已被消费")
+	}
+	// 快照比 wbcreds 旧 → 未被消费（例如重新扫码后 wbcreds 更新）
+	writeSnapshotForTest(t, svc, uid, time.Now().Add(-2*time.Hour))
+	if consumed, _ := svc.workBuddyCredConsumedByClient(uid); consumed {
+		t.Fatal("快照比 wbcreds 旧时不应判定已被消费")
+	}
+	// 快照比 wbcreds 新 → 已被官方客户端消费（客户端用 wbcreds 登录并刷新过）
+	writeSnapshotForTest(t, svc, uid, time.Now().Add(time.Minute))
+	consumed, snapAt := svc.workBuddyCredConsumedByClient(uid)
+	if !consumed || snapAt.IsZero() {
+		t.Fatal("快照比 wbcreds 新时应判定 wbcreds 已被官方客户端消费")
+	}
+	// 快照属于别的账号 → 不算
+	writeSnapshotForTest(t, svc, "other-uid", time.Now().Add(time.Minute))
+	// other-uid 写的是 other-uid 的快照；覆盖写一份 uid 文件但内容 uid 不符
+	p := svc.officialSessionSnapshotPath(uid)
+	if err := os.WriteFile(p, []byte(`{"account":{"uid":"someone-else"},"auth":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if consumed, _ := svc.workBuddyCredConsumedByClient(uid); consumed {
+		t.Fatal("快照 uid 与账号不一致时不应判定已被消费")
+	}
+}
